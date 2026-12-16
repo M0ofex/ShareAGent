@@ -254,6 +254,12 @@ export interface LogEntry {
   message: string;
 }
 
+export interface RemoteModelOption {
+  id: string;
+  label: string;
+  is_free: boolean;
+}
+
 export type ClientAction =
   | { type: "request_snapshot" }
   | { type: "send_prompt"; payload: { author_label: string; content: string } }

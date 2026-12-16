@@ -24,12 +24,14 @@ import type {
   PreviewState,
   ProviderSlotInput,
   ProviderSlotView,
+  ProviderType,
+  RemoteModelOption,
   RoomEvent,
   SessionSnapshot,
 } from "../types";
 import { parseSlashCommand } from "../utils/slashCommands";
 
-export type SideTab = "none" | "explorer" | "diffs" | "preview" | "logs";
+export type SideTab = "none" | "explorer" | "diffs" | "preview";
 
 export interface SelectedFileView {
   path: string;
@@ -53,9 +55,11 @@ export interface SessionStoreState {
   activeSideTab: SideTab;
   providerDrawerOpen: boolean;
   roomModalOpen: boolean;
+  settingsModalOpen: boolean;
   errorBanner: string | null;
   slotTestNotice: string | null;
   logs: LogEntry[];
+  clientLogs: LogEntry[];
   logFilePath: string | null;
 }
 
@@ -202,9 +206,11 @@ const [state, setState] = createStore<SessionStoreState>({
   activeSideTab: "none",
   providerDrawerOpen: false,
   roomModalOpen: false,
+  settingsModalOpen: false,
   errorBanner: null,
   slotTestNotice: null,
   logs: [],
+  clientLogs: [],
   logFilePath: null,
 });
 
@@ -943,6 +949,41 @@ async function activateSlot(slotId: string): Promise<void> {
   }
 }
 
+async function fetchProviderModels(
+  baseUrl: string,
+  apiKey: string,
+  providerType: ProviderType,
+  slotId?: string,
+): Promise<RemoteModelOption[]> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<RemoteModelOption[]>("list_provider_models", {
+      baseUrl,
+      apiKey,
+      providerType,
+      slotId: slotId ?? null,
+    });
+  }
+  const cleanBase = baseUrl.trim().replace(/\/+$/, "");
+  const headers: Record<string, string> = {};
+  if (apiKey.trim()) {
+    headers["Authorization"] = `Bearer ${apiKey.trim()}`;
+  }
+  const res = await fetch(`${cleanBase}/models`, { headers });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as {
+    data?: Array<{ id?: string; name?: string }>;
+  };
+  return (data.data ?? [])
+    .filter((m): m is { id: string; name?: string } => Boolean(m.id))
+    .map((m) => ({
+      id: m.id.replace(/^models\//, ""),
+      label: m.name || m.id,
+      is_free: m.id.endsWith(":free"),
+    }));
+}
+
 async function testSlot(slotId: string): Promise<string> {
   setState("errorBanner", null);
   setState("slotTestNotice", null);
@@ -1225,6 +1266,7 @@ async function refreshLogs(): Promise<void> {
 }
 
 async function clearLogs(): Promise<void> {
+  setState("clientLogs", []);
   if (!isTauriRuntime()) {
     setState("logs", []);
     return;
@@ -1237,12 +1279,25 @@ async function clearLogs(): Promise<void> {
   }
 }
 
+function appendClientLog(
+  level: LogEntry["level"],
+  source: string,
+  message: string,
+): void {
+  const entry: LogEntry = {
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    timestamp: Date.now(),
+    level,
+    source,
+    message,
+  };
+  setState("clientLogs", (prev) => [...prev.slice(-199), entry]);
+}
+
 function setActiveSideTab(tab: SideTab): void {
   setState("activeSideTab", tab);
   if (tab === "explorer" && state.fileTree.length === 0) {
     void refreshFiles();
-  } else if (tab === "logs") {
-    void refreshLogs();
   }
 }
 
@@ -1261,8 +1316,18 @@ function setRoomModalOpen(open: boolean): void {
   setState("roomModalOpen", open);
 }
 
+function setSettingsModalOpen(open: boolean): void {
+  setState("settingsModalOpen", open);
+  if (open) {
+    void refreshLogs();
+  }
+}
+
 function setErrorBanner(message: string | null): void {
   setState("errorBanner", message);
+  if (message) {
+    appendClientLog("error", "ui", message);
+  }
 }
 
 function clearErrorBanner(): void {
@@ -1305,6 +1370,7 @@ export const sessionActions = {
   deleteProviderSlot,
   activateSlot,
   testSlot,
+  fetchProviderModels,
   refreshFiles,
   openFileReadOnly,
   updatePreviewConfig,
@@ -1315,6 +1381,8 @@ export const sessionActions = {
   toggleSideTab,
   setProviderDrawerOpen,
   setRoomModalOpen,
+  setSettingsModalOpen,
+  appendClientLog,
   setErrorBanner,
   clearErrorBanner,
   setAuthorLabel,

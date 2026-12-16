@@ -13,8 +13,6 @@ import {
   Lock,
   RefreshCw,
   RotateCcw,
-  ScrollText,
-  Trash2,
   X,
 } from "lucide-solid";
 import type {
@@ -22,7 +20,6 @@ import type {
   CheckpointView,
   DiffCard,
   FileNode,
-  LogEntry,
   PeerRole,
   PreviewState,
 } from "../types";
@@ -45,8 +42,6 @@ export interface SidePanelProps {
   checkpoints: CheckpointView[];
   preview: PreviewState;
   guestPreviewHtml: string | null;
-  logs: LogEntry[];
-  logFilePath: string | null;
   onSelectTab: (tab: Exclude<SideTab, "none">) => void;
   onClose: () => void;
   onRefreshFiles: () => void | Promise<void>;
@@ -59,8 +54,6 @@ export interface SidePanelProps {
     autoVerifyCmd?: string,
   ) => void | Promise<void>;
   onLoadGuestPreview: (path?: string) => void | Promise<void>;
-  onRefreshLogs: () => void | Promise<void>;
-  onClearLogs: () => void | Promise<void>;
 }
 
 function isSensitiveFile(node: FileNode): boolean {
@@ -345,21 +338,6 @@ export function SidePanel(props: SidePanelProps) {
           >
             <Globe class="h-3.5 w-3.5" aria-hidden="true" />
             <span>Preview</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={props.activeTab === "logs"}
-            onClick={() => props.onSelectTab("logs")}
-            class={`inline-flex min-h-7 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
-              props.activeTab === "logs"
-                ? "bg-zinc-800 text-zinc-100"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <ScrollText class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Logs</span>
           </button>
         </div>
 
@@ -845,76 +823,6 @@ export function SidePanel(props: SidePanelProps) {
                   />
                 )}
               </Show>
-            </Show>
-          </div>
-        </div>
-      </Show>
-
-      {/* TAB 4: DIAGNOSTIC LOGS */}
-      <Show when={props.activeTab === "logs"}>
-        <div class="flex min-h-0 flex-1 flex-col">
-          <div class="flex items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2 text-xs">
-            <span class="font-medium text-zinc-300">
-              Session Logs ({props.logs.length})
-            </span>
-            <div class="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => props.onRefreshLogs()}
-                class="inline-flex h-6 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 text-[11px] text-zinc-200 hover:bg-zinc-700"
-              >
-                <RefreshCw class="h-3 w-3" aria-hidden="true" />
-                <span>Refresh</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => props.onClearLogs()}
-                class="inline-flex h-6 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 text-[11px] text-zinc-300 hover:bg-zinc-700"
-              >
-                <Trash2 class="h-3 w-3" aria-hidden="true" />
-                <span>Clear</span>
-              </button>
-            </div>
-          </div>
-
-          <Show when={props.logFilePath}>
-            {(path) => (
-              <div class="border-b border-zinc-800/80 bg-zinc-950/60 px-3 py-1.5 font-mono text-[10px] text-zinc-400 truncate" title={path()}>
-                File: {path()}
-              </div>
-            )}
-          </Show>
-
-          <div class="min-h-0 flex-1 overflow-y-auto p-2 space-y-1.5 font-mono text-[11px]">
-            <Show
-              when={props.logs.length > 0}
-              fallback={
-                <div class="p-6 text-center font-sans text-xs text-zinc-500">
-                  No logs recorded yet. Click Refresh after running a request.
-                </div>
-              }
-            >
-              <For each={[...props.logs].reverse()}>
-                {(entry) => (
-                  <div
-                    class={`rounded border px-2 py-1.5 ${
-                      entry.level === "error"
-                        ? "border-rose-500/35 bg-rose-950/30 text-rose-200"
-                        : entry.level === "warn"
-                          ? "border-amber-500/35 bg-amber-950/25 text-amber-200"
-                          : "border-zinc-800 bg-zinc-950/70 text-zinc-300"
-                    }`}
-                  >
-                    <div class="flex items-center justify-between gap-2 text-[10px] opacity-75">
-                      <span>[{entry.level.toUpperCase()}] {entry.source}</span>
-                      <span>{new Date(entry.timestamp).toLocaleTimeString()}</span>
-                    </div>
-                    <div class="mt-0.5 whitespace-pre-wrap break-words">
-                      {entry.message}
-                    </div>
-                  </div>
-                )}
-              </For>
             </Show>
           </div>
         </div>

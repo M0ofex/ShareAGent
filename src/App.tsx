@@ -1,4 +1,4 @@
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { AlertTriangle, Download, X } from "lucide-solid";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -7,6 +7,7 @@ import { ChatComposer } from "./components/ChatComposer";
 import { ChatTimeline } from "./components/ChatTimeline";
 import { ProviderDrawer } from "./components/ProviderDrawer";
 import { RoomModal } from "./components/RoomModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { SidePanel } from "./components/SidePanel";
 import { TopBar } from "./components/TopBar";
 import { TabBar } from "./components/TabBar";
@@ -22,6 +23,20 @@ export default function App() {
 
   onMount(() => {
     void store.initHostSession();
+    const onWinError = (e: ErrorEvent) => {
+      store.appendClientLog("error", "app", e.message || "Unhandled UI error");
+    };
+    const onUnhandledRejection = (e: PromiseRejectionEvent) => {
+      const reason =
+        e.reason instanceof Error ? e.reason.message : String(e.reason);
+      store.appendClientLog("error", "app", `Unhandled rejection: ${reason}`);
+    };
+    window.addEventListener("error", onWinError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    onCleanup(() => {
+      window.removeEventListener("error", onWinError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+    });
     if (isTauriRuntime()) {
       void check()
         .then((update) => {
@@ -92,6 +107,7 @@ export default function App() {
           onOpenRoomModal={() => store.setRoomModalOpen(true)}
           onUndoCheckpoint={() => store.undoLastStep()}
           onToggleSideTab={(tab) => store.toggleSideTab(tab)}
+          onOpenSettings={() => store.setSettingsModalOpen(true)}
         />
 
         <TabBar
@@ -209,8 +225,6 @@ export default function App() {
               checkpoints={store.state.snapshot.checkpoints}
               preview={store.state.snapshot.preview}
               guestPreviewHtml={store.state.guestPreviewHtml}
-              logs={store.state.logs}
-              logFilePath={store.state.logFilePath}
               onSelectTab={(tab) => store.setActiveSideTab(tab)}
               onClose={() => store.setActiveSideTab("none")}
               onRefreshFiles={() => store.refreshFiles()}
@@ -224,8 +238,6 @@ export default function App() {
                 store.updatePreviewConfig(port, cmd)
               }
               onLoadGuestPreview={(path) => store.loadGuestPreview(path)}
-              onRefreshLogs={() => store.refreshLogs()}
-              onClearLogs={() => store.clearLogs()}
             />
           </Show>
         </div>
@@ -241,6 +253,9 @@ export default function App() {
           onDeleteSlot={(id) => store.deleteProviderSlot(id)}
           onActivateSlot={(id) => store.activateSlot(id)}
           onTestSlot={(id) => store.testSlot(id)}
+          onFetchModels={(baseUrl, apiKey, providerType, slotId) =>
+            store.fetchProviderModels(baseUrl, apiKey, providerType, slotId)
+          }
         />
 
         <RoomModal
@@ -257,6 +272,19 @@ export default function App() {
           onJoinViaWs={(url, name) => store.joinViaWs(url, name)}
           onJoinViaRoomCode={(code, name) => store.joinViaRoomCode(code, name)}
           onDisconnectRoom={() => store.disconnectRoom()}
+        />
+
+        {/* App Settings, Version, Manual Update Check & Diagnostic Logs */}
+        <SettingsModal
+          open={store.state.settingsModalOpen}
+          logs={store.state.logs}
+          clientLogs={store.state.clientLogs}
+          logFilePath={store.state.logFilePath}
+          availableUpdate={availableUpdate()}
+          onUpdateFound={(upd) => setAvailableUpdate(upd)}
+          onRefreshLogs={() => store.refreshLogs()}
+          onClearLogs={() => store.clearLogs()}
+          onClose={() => store.setSettingsModalOpen(false)}
         />
       </div>
     </SessionProvider>

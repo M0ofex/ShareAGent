@@ -26,6 +26,7 @@ import type {
   ProviderSlotInput,
   ProviderSlotView,
   ProviderType,
+  RemoteModelOption,
   SlotStatus,
 } from "../types";
 
@@ -39,9 +40,28 @@ export interface ProviderDrawerProps {
   onDeleteSlot: (slotId: string) => void | Promise<void>;
   onActivateSlot: (slotId: string) => void | Promise<void>;
   onTestSlot: (slotId: string) => Promise<string | void> | void;
+  onFetchModels: (
+    baseUrl: string,
+    apiKey: string,
+    providerType: ProviderType,
+    slotId?: string,
+  ) => Promise<RemoteModelOption[]>;
 }
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const BASE_URL_PRESETS: Array<{ label: string; type: ProviderType; url: string }> = [
+  { label: "OpenRouter", type: "openrouter", url: OPENROUTER_BASE_URL },
+  {
+    label: "Google AI Studio",
+    type: "openai_compatible",
+    url: "https://generativelanguage.googleapis.com/v1beta/openai",
+  },
+  {
+    label: "Groq",
+    type: "openai_compatible",
+    url: "https://api.groq.com/openai/v1",
+  },
+];
 
 const MODEL_PRESETS = [
   "anthropic/claude-3.7-sonnet",
@@ -100,7 +120,43 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
   const [testResults, setTestResults] = createSignal<Record<string, string>>(
     {},
   );
+  const [fetchedModels, setFetchedModels] = createSignal<RemoteModelOption[]>([]);
+  const [fetchingModels, setFetchingModels] = createSignal(false);
+  const [fetchModelsError, setFetchModelsError] = createSignal<string | null>(null);
+  const [freeOnlyFilter, setFreeOnlyFilter] = createSignal(false);
   const [formError, setFormError] = createSignal<string | null>(null);
+
+  const filteredFetchedModels = () => {
+    const q = model().trim().toLowerCase();
+    return fetchedModels().filter((m) => {
+      if (freeOnlyFilter() && !m.is_free) return false;
+      if (!q) return true;
+      return (
+        m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q)
+      );
+    });
+  };
+
+  const handleFetchModels = async () => {
+    if (fetchingModels()) return;
+    setFetchingModels(true);
+    setFetchModelsError(null);
+    try {
+      const list = await props.onFetchModels(
+        baseUrl(),
+        apiKey(),
+        providerType(),
+        editingId() ?? undefined,
+      );
+      setFetchedModels(list);
+    } catch (err) {
+      setFetchModelsError(
+        err instanceof Error ? err.message : "Failed to fetch models",
+      );
+    } finally {
+      setFetchingModels(false);
+    }
+  };
 
   // Sync native <dialog> modal top-layer state
   createEffect(() => {
@@ -602,12 +658,46 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 placeholder="https://openrouter.ai/api/v1"
                 class="h-9 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
               />
+              <div class="flex flex-wrap gap-1 pt-1">
+                <For each={BASE_URL_PRESETS}>
+                  {(preset) => (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProviderType(preset.type);
+                        setBaseUrl(preset.url);
+                        setFetchedModels([]);
+                        setFetchModelsError(null);
+                      }}
+                      class="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                    >
+                      {preset.label}
+                    </button>
+                  )}
+                </For>
+              </div>
             </div>
 
             <div class="space-y-1">
-              <label for="slot-model-input" class="block font-medium text-zinc-300">
-                Model ID <span aria-hidden="true">*</span>
-              </label>
+              <div class="flex items-center justify-between gap-2">
+                <label for="slot-model-input" class="block font-medium text-zinc-300">
+                  Model ID <span aria-hidden="true">*</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={fetchingModels()}
+                  onClick={() => void handleFetchModels()}
+                  class="inline-flex items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-60"
+                >
+                  <Show
+                    when={fetchingModels()}
+                    fallback={<span>Fetch Models</span>}
+                  >
+                    <Loader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
+                    <span>Fetching...</span>
+                  </Show>
+                </button>
+              </div>
               <input
                 id="slot-model-input"
                 name="model"
@@ -624,6 +714,51 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 placeholder="anthropic/claude-3.7-sonnet"
                 class="h-9 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
               />
+              <Show when={fetchModelsError()}>
+                {(err) => (
+                  <p class="m-0 text-[11px] text-rose-300">{err()}</p>
+                )}
+              </Show>
+              <Show when={fetchedModels().length > 0}>
+                <div class="mt-1.5 rounded-md border border-zinc-800 bg-zinc-950 p-2 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+                    <span>
+                      Available ({filteredFetchedModels().length}/{fetchedModels().length})
+                    </span>
+                    <label class="inline-flex cursor-pointer items-center gap-1 text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={freeOnlyFilter()}
+                        onChange={(e) => setFreeOnlyFilter(e.currentTarget.checked)}
+                        class="accent-emerald-500"
+                      />
+                      <span>Free only</span>
+                    </label>
+                  </div>
+                  <div class="max-h-36 overflow-y-auto space-y-1 pr-1">
+                    <For each={filteredFetchedModels().slice(0, 80)}>
+                      {(item) => (
+                        <button
+                          type="button"
+                          onClick={() => setModel(item.id)}
+                          class={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left font-mono text-[11px] hover:bg-zinc-800 ${
+                            model() === item.id
+                              ? "bg-indigo-600/25 text-indigo-200"
+                              : "text-zinc-300"
+                          }`}
+                        >
+                          <span class="truncate">{item.id}</span>
+                          <Show when={item.is_free}>
+                            <span class="shrink-0 rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-semibold text-emerald-300">
+                              FREE
+                            </span>
+                          </Show>
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </div>
+              </Show>
               <div class="flex flex-wrap gap-1 pt-1">
                 <For each={MODEL_PRESETS}>
                   {(preset) => (

@@ -13,7 +13,7 @@ import {
   KeyRound,
   Radio,
   RotateCcw,
-  ScrollText,
+  Settings,
   Users,
   X,
 } from "lucide-solid";
@@ -55,6 +55,7 @@ export interface TopBarProps {
   onOpenRoomModal: () => void;
   onUndoCheckpoint: () => void | Promise<void>;
   onToggleSideTab: (tab: Exclude<SideTab, "none">) => void;
+  onOpenSettings: () => void;
 }
 
 function formatCompactCount(n: number): string {
@@ -446,21 +447,17 @@ export function TopBar(props: TopBarProps) {
                 />
               </Show>
             </button>
-
-            <button
-              type="button"
-              aria-pressed={props.activeSideTab === "logs"}
-              onClick={() => props.onToggleSideTab("logs")}
-              class={`inline-flex min-h-6 items-center gap-1 rounded px-2 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
-                props.activeSideTab === "logs"
-                  ? "bg-zinc-800 text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <ScrollText class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span class="hidden sm:inline">Logs</span>
-            </button>
           </div>
+
+          <button
+            type="button"
+            aria-label="Open settings and diagnostic logs"
+            title="Settings & Logs"
+            onClick={props.onOpenSettings}
+            class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+          >
+            <Settings class="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
         </div>
       </div>
     </header>

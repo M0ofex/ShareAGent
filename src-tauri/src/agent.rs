@@ -3,7 +3,8 @@ use crate::persistence::{
     PersistedTab, PersistedTabsState,
 };
 use crate::pool::{
-    test_slot_connectivity, ProviderPool, DEFAULT_RATE_LIMIT_COOLDOWN_MS,
+    fetch_available_models, test_slot_connectivity, ProviderPool, RemoteModelOption,
+    DEFAULT_RATE_LIMIT_COOLDOWN_MS,
 };
 use crate::types::{
     AgentMode, ApprovalRequest, ChangeSource, ChatMessage, CheckpointView, DiffCard, FileNode,
@@ -948,6 +949,30 @@ impl AppState {
                 .ok_or_else(|| format!("Provider slot '{slot_id}' not found"))?
         };
         test_slot_connectivity(&self.http_client, &slot).await
+    }
+
+    pub async fn list_provider_models(
+        &self,
+        base_url: String,
+        api_key: String,
+        provider_type: crate::types::ProviderType,
+        slot_id: Option<String>,
+    ) -> Result<Vec<RemoteModelOption>, String> {
+        let effective_key = if api_key.trim().is_empty() {
+            if let Some(id) = slot_id.as_deref() {
+                let guard = self.inner.lock().await;
+                guard
+                    .pool
+                    .get_slot(id)
+                    .map(|s| s.api_key.clone())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
+        } else {
+            api_key
+        };
+        fetch_available_models(&self.http_client, &base_url, &effective_key, provider_type).await
     }
 
     pub async fn list_workspace_files(&self) -> Result<Vec<FileNode>, String> {

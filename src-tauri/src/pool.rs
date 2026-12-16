@@ -441,6 +441,128 @@ pub async fn test_slot_connectivity(
     Err(format!("Provider returned HTTP {code}: {clean_body}"))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RemoteModelOption {
+    pub id: String,
+    pub label: String,
+    pub is_free: bool,
+}
+
+fn is_zero_price(val: Option<&serde_json::Value>) -> bool {
+    match val.and_then(|v| v.as_str()).map(str::trim) {
+        Some("0" | "0.0" | "0.00") => true,
+        _ => val.and_then(|v| v.as_f64()).is_some_and(|n| n == 0.0),
+    }
+}
+
+/// Parses OpenAI `/models` (`{ data: [...] }`) and Gemini (`{ models: [...] }`) responses.
+pub fn parse_models_payload(val: &serde_json::Value) -> Vec<RemoteModelOption> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    if let Some(arr) = val.get("data").and_then(|v| v.as_array()) {
+        for item in arr {
+            let Some(id) = item.get("id").and_then(|v| v.as_str()).map(str::trim) else {
+                continue;
+            };
+            if id.is_empty() || !seen.insert(id.to_string()) {
+                continue;
+            }
+            let clean_id = id.strip_prefix("models/").unwrap_or(id).to_string();
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&clean_id)
+                .to_string();
+            let pricing = item.get("pricing");
+            let free_pricing = pricing.is_some_and(|p| {
+                is_zero_price(p.get("prompt")) && is_zero_price(p.get("completion"))
+            });
+            let is_free = clean_id.ends_with(":free") || free_pricing;
+            out.push(RemoteModelOption {
+                id: clean_id,
+                label: name,
+                is_free,
+            });
+        }
+    } else if let Some(arr) = val.get("models").and_then(|v| v.as_array()) {
+        for item in arr {
+            let Some(raw_id) = item.get("name").and_then(|v| v.as_str()).map(str::trim) else {
+                continue;
+            };
+            let clean_id = raw_id.strip_prefix("models/").unwrap_or(raw_id).to_string();
+            if clean_id.is_empty() || !seen.insert(clean_id.clone()) {
+                continue;
+            }
+            let label = item
+                .get("displayName")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&clean_id)
+                .to_string();
+            out.push(RemoteModelOption {
+                id: clean_id,
+                label,
+                is_free: false,
+            });
+        }
+    }
+
+    out.sort_by(|a, b| b.is_free.cmp(&a.is_free).then_with(|| a.id.cmp(&b.id)));
+    out
+}
+
+pub async fn fetch_available_models(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    provider_type: ProviderType,
+) -> Result<Vec<RemoteModelOption>, String> {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let base = if trimmed.is_empty() && provider_type == ProviderType::Openrouter {
+        "https://openrouter.ai/api/v1"
+    } else {
+        trimmed
+    };
+    if base.is_empty() {
+        return Err("Base URL is required to fetch models.".to_string());
+    }
+    let models_url = format!("{base}/models");
+    let key = api_key.trim();
+
+    let mut req = client.get(&models_url).timeout(Duration::from_secs(12));
+    if !key.is_empty() {
+        req = req.bearer_auth(key);
+    }
+    if provider_type == ProviderType::Openrouter || base.contains("openrouter.ai") {
+        req = req
+            .header("HTTP-Referer", "https://shareagent.app")
+            .header("X-Title", "ShareAGent");
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch models: {}", scrub_secret(&e.to_string(), key)))?;
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let clean_body: String = scrub_secret(&body, key).chars().take(200).collect();
+        return Err(format!("HTTP {}: {}", status.as_u16(), clean_body));
+    }
+
+    let parsed: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|e| format!("Invalid JSON from /models: {e}"))?;
+    let models = parse_models_payload(&parsed);
+    if models.is_empty() {
+        return Err("No models returned by endpoint.".to_string());
+    }
+    Ok(models)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -584,5 +706,33 @@ mod tests {
         let err_view = &pool.views_at(100_000)[0];
         assert_eq!(err_view.status, SlotStatus::Error);
         assert!(pool.active_slot_at(100_000).is_none());
+    }
+
+    #[test]
+    fn parses_openrouter_and_openai_models_payloads() {
+        let payload = serde_json::json!({
+            "data": [
+                {
+                    "id": "openai/gpt-4.1-mini",
+                    "name": "GPT-4.1 Mini",
+                    "pricing": { "prompt": "0.0000004", "completion": "0.0000016" }
+                },
+                {
+                    "id": "deepseek/deepseek-chat:free",
+                    "name": "DeepSeek Chat Free",
+                    "pricing": { "prompt": "0", "completion": "0" }
+                },
+                {
+                    "id": "models/gemini-3.8-flash"
+                }
+            ]
+        });
+        let parsed = parse_models_payload(&payload);
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].id, "deepseek/deepseek-chat:free");
+        assert!(parsed[0].is_free);
+        assert_eq!(parsed[1].id, "gemini-3.8-flash");
+        assert!(!parsed[1].is_free);
+        assert_eq!(parsed[2].id, "openai/gpt-4.1-mini");
     }
 }

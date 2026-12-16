@@ -135,6 +135,19 @@ async fn test_provider_slot(
 }
 
 #[tauri::command]
+async fn list_provider_models(
+    state: State<'_, AppState>,
+    base_url: String,
+    api_key: String,
+    provider_type: crate::types::ProviderType,
+    slot_id: Option<String>,
+) -> Result<Vec<crate::pool::RemoteModelOption>, String> {
+    state
+        .list_provider_models(base_url, api_key, provider_type, slot_id)
+        .await
+}
+
+#[tauri::command]
 async fn list_workspace_files(state: State<'_, AppState>) -> Result<Vec<FileNode>, String> {
     state.list_workspace_files().await
 }
@@ -243,6 +256,7 @@ pub fn run() {
             remove_provider_slot,
             switch_provider_slot,
             test_provider_slot,
+            list_provider_models,
             list_workspace_files,
             read_workspace_file,
             configure_preview,
