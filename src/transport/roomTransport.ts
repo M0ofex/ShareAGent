@@ -33,6 +33,36 @@ const ROOM_CODE_PREFIX = "SA-";
 const PEER_ID_PREFIX = "shareagent-room-";
 const MAX_BACKOFF_MS = 10_000;
 
+const PEER_CONFIG = {
+  config: {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:global.stun.twilio.com:3478" },
+    ],
+  },
+};
+
+type TransportLogFn = (
+  level: "info" | "warn" | "error",
+  source: string,
+  message: string,
+) => void;
+
+let transportLogger: TransportLogFn | null = null;
+
+export function setTransportLogger(fn: TransportLogFn | null): void {
+  transportLogger = fn;
+}
+
+function logTransport(
+  level: "info" | "warn" | "error",
+  source: string,
+  message: string,
+): void {
+  transportLogger?.(level, source, message);
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -430,10 +460,11 @@ export class PeerRoomHostTransport extends BaseRoomTransport {
 
     return new Promise<string>((resolve, reject) => {
       let settled = false;
-      const peer = new Peer(peerId);
+      const peer = new Peer(peerId, PEER_CONFIG);
       this.peer = peer;
 
       peer.on("open", () => {
+        logTransport("info", "p2p-host", `Room ${this.roomCode} registered on signaling server`);
         this.emitStatus("connected", this.roomCode);
         if (!settled) {
           settled = true;
@@ -442,6 +473,7 @@ export class PeerRoomHostTransport extends BaseRoomTransport {
       });
 
       peer.on("connection", (conn) => {
+        logTransport("info", "p2p-host", `Incoming peer connection (${conn.peer})`);
         this.attachGuestConnection(conn);
       });
 
@@ -503,19 +535,25 @@ export class PeerRoomHostTransport extends BaseRoomTransport {
 
   private attachGuestConnection(conn: DataConnection): void {
     conn.on("open", async () => {
+      logTransport("info", "p2p-host", `Guest connected (${conn.peer})`);
       this.connections.add(conn);
       await this.syncPeersAndSendInitialSnapshot(conn);
     });
 
     conn.on("data", async (raw) => {
+      if (!this.connections.has(conn)) {
+        this.connections.add(conn);
+      }
       const action = parseJsonPayload<ClientAction>(raw);
       if (!action || typeof action.type !== "string") {
         return;
       }
+      logTransport("info", "p2p-host", `Received guest action: ${action.type}`);
       try {
         const reply = await this.dispatchHostAction(action);
         if (reply && conn.open) {
-          conn.send(JSON.stringify(this.withPeerList(reply)));
+          const enriched = this.withPeerList(reply);
+          conn.send(conn.serialization === "json" ? enriched : JSON.stringify(enriched));
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -565,7 +603,14 @@ export class PeerRoomHostTransport extends BaseRoomTransport {
     }
     const event = this.withPeerList({ type: "snapshot", payload: snapshot });
     if (targetConn.open) {
-      targetConn.send(JSON.stringify(event));
+      targetConn.send(
+        targetConn.serialization === "json" ? event : JSON.stringify(event),
+      );
+      logTransport(
+        "info",
+        "p2p-host",
+        `Sent initial snapshot (workspace=${snapshot.workspace_root ?? "none"}, msgs=${snapshot.messages.length})`,
+      );
     }
     this.broadcastToPeers(event);
     this.emitEvent(event);
@@ -605,8 +650,13 @@ export class PeerRoomHostTransport extends BaseRoomTransport {
     for (const conn of Array.from(this.connections)) {
       if (!conn.open) continue;
       try {
-        conn.send(serialized);
-      } catch {
+        conn.send(conn.serialization === "json" ? event : serialized);
+      } catch (err) {
+        logTransport(
+          "warn",
+          "p2p-host",
+          `Failed sending ${event.type} to guest: ${err instanceof Error ? err.message : String(err)}`,
+        );
         this.connections.delete(conn);
       }
     }
@@ -700,7 +750,7 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
   ): void {
     this.teardownActivePeer();
 
-    const peer = new Peer();
+    const peer = new Peer(PEER_CONFIG);
     this.peer = peer;
     const hostPeerId = roomCodeToPeerId(this.roomCode);
 
@@ -708,6 +758,7 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
       if (this.manualClose || this.peer !== peer) {
         return;
       }
+      logTransport("info", "p2p-guest", `Connecting to room ${this.roomCode}...`);
       const conn = peer.connect(hostPeerId, {
         reliable: true,
         serialization: "json",
@@ -718,16 +769,22 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
       conn.on("open", () => {
         this.everConnected = true;
         this.reconnectAttempt = 0;
+        logTransport("info", "p2p-guest", `Connected to room ${this.roomCode}`);
         this.emitStatus("connected", this.roomCode);
-        conn.send(
-          JSON.stringify({ type: "request_snapshot" } satisfies ClientAction),
-        );
+        conn.send({ type: "request_snapshot" } satisfies ClientAction);
         onInitialOpen?.();
       });
 
       conn.on("data", (raw) => {
         const event = parseJsonPayload<RoomEvent>(raw);
         if (event && typeof event.type === "string") {
+          if (event.type === "snapshot") {
+            logTransport(
+              "info",
+              "p2p-guest",
+              `Snapshot synced (workspace=${event.payload.workspace_root ?? "none"}, msgs=${event.payload.messages.length})`,
+            );
+          }
           this.emitEvent(event);
         }
       });

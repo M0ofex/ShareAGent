@@ -412,6 +412,7 @@ impl AppState {
         };
         self.emit_event(RoomEvent::Snapshot(snap.clone()));
         self.persist_current().await;
+        crate::logger::log_info("tabs", format!("Created tab '{}'", snap.active_tab_id));
         Ok(snap)
     }
 
@@ -426,6 +427,7 @@ impl AppState {
         };
         self.emit_event(RoomEvent::Snapshot(snap.clone()));
         self.persist_current().await;
+        crate::logger::log_info("tabs", format!("Switched to tab '{}'", snap.active_tab_id));
         Ok(snap)
     }
 
@@ -510,6 +512,7 @@ impl AppState {
 
         let canon = std::fs::canonicalize(&pb)
             .map_err(|e| format!("Failed resolving workspace path: {e}"))?;
+        crate::logger::log_info("workspace", format!("Set workspace to {}", canon.display()));
 
         let rt_handle = tokio::runtime::Handle::try_current().ok();
         let state_for_watch = self.clone();
@@ -608,6 +611,10 @@ impl AppState {
         } else {
             author_label.trim().to_string()
         };
+        crate::logger::log_info(
+            "chat",
+            format!("Prompt from {:?} ({}) [{} chars]", author, clean_label, trimmed.len()),
+        );
 
         let should_start_now = {
             let mut guard = self.inner.lock().await;

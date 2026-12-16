@@ -53,6 +53,7 @@ export interface TopBarProps {
   onSetMode: (mode: AgentMode) => void | Promise<void>;
   onOpenProviderDrawer: () => void;
   onOpenRoomModal: () => void;
+  onResyncRoom: () => void | Promise<void>;
   onUndoCheckpoint: () => void | Promise<void>;
   onToggleSideTab: (tab: Exclude<SideTab, "none">) => void;
   onOpenSettings: () => void;
@@ -372,6 +373,17 @@ export function TopBar(props: TopBarProps) {
               <span>{props.connectedPeers.length}</span>
             </span>
           </button>
+
+          <Show when={props.role === "guest"}>
+            <button
+              type="button"
+              onClick={() => void props.onResyncRoom()}
+              title="Resync latest state from Host"
+              class="inline-flex min-h-7 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              <span>Sync</span>
+            </button>
+          </Show>
 
           {/* Host Undo Checkpoint Button */}
           <Show when={props.role === "host"}>

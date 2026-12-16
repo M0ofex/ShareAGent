@@ -105,6 +105,7 @@ export default function App() {
           onSetMode={(mode) => store.toggleMode(mode)}
           onOpenProviderDrawer={() => store.setProviderDrawerOpen(true)}
           onOpenRoomModal={() => store.setRoomModalOpen(true)}
+          onResyncRoom={() => store.resyncRoom()}
           onUndoCheckpoint={() => store.undoLastStep()}
           onToggleSideTab={(tab) => store.toggleSideTab(tab)}
           onOpenSettings={() => store.setSettingsModalOpen(true)}

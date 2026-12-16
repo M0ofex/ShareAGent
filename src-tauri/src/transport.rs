@@ -211,6 +211,7 @@ pub async fn dispatch_client_action(
     state: &AppState,
     action: ClientAction,
 ) -> Result<Option<RoomEvent>, String> {
+    crate::logger::log_info("transport", format!("Guest action: {:?}", std::mem::discriminant(&action)));
     match action {
         ClientAction::RequestSnapshot => {
             let snap = state.get_snapshot().await;

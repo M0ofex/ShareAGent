@@ -8,6 +8,7 @@ import {
   PeerRoomGuestTransport,
   PeerRoomHostTransport,
   isTauriRuntime,
+  setTransportLogger,
   tauriInvoke,
   type ConnectionMode,
   type ConnectionStatus,
@@ -483,6 +484,9 @@ async function handleFallbackGuestAction(
 }
 
 async function initHostSession(): Promise<void> {
+  setTransportLogger((level, source, message) => {
+    appendClientLog(level, source, message);
+  });
   setState("errorBanner", null);
   try {
     if (!activeTransport) {
@@ -502,6 +506,20 @@ async function initHostSession(): Promise<void> {
   }
 }
 
+function preserveP2pPeers(snap: SessionSnapshot): SessionSnapshot {
+  if (
+    state.connectionMode === "p2p_host" &&
+    snap.connected_peers.length === 0 &&
+    state.snapshot.connected_peers.length > 0
+  ) {
+    return {
+      ...snap,
+      connected_peers: [...state.snapshot.connected_peers],
+    };
+  }
+  return snap;
+}
+
 async function createTab(title?: string): Promise<void> {
   if (state.role !== "host") return;
   setState("errorBanner", null);
@@ -511,7 +529,10 @@ async function createTab(title?: string): Promise<void> {
         title: title ?? null,
       });
       batch(() => {
-        applyRoomEvent({ type: "snapshot", payload: snap });
+        applyRoomEvent({
+          type: "snapshot",
+          payload: preserveP2pPeers(snap),
+        });
         setState("selectedFile", null);
         setState("pendingSensitivePath", null);
         setState("fileTree", []);
@@ -532,7 +553,10 @@ async function switchTab(tabId: string): Promise<void> {
         tabId,
       });
       batch(() => {
-        applyRoomEvent({ type: "snapshot", payload: snap });
+        applyRoomEvent({
+          type: "snapshot",
+          payload: preserveP2pPeers(snap),
+        });
         setState("selectedFile", null);
         setState("pendingSensitivePath", null);
         setState("fileTree", []);
@@ -555,7 +579,10 @@ async function closeTab(tabId: string): Promise<void> {
         tabId,
       });
       batch(() => {
-        applyRoomEvent({ type: "snapshot", payload: snap });
+        applyRoomEvent({
+          type: "snapshot",
+          payload: preserveP2pPeers(snap),
+        });
         setState("selectedFile", null);
         setState("pendingSensitivePath", null);
         setState("fileTree", []);
@@ -610,7 +637,10 @@ async function pickWorkspace(path: string): Promise<void> {
         path: trimmed,
       });
       batch(() => {
-        applyRoomEvent({ type: "snapshot", payload: snap });
+        applyRoomEvent({
+          type: "snapshot",
+          payload: preserveP2pPeers(snap),
+        });
         setState("selectedFile", null);
         setState("pendingSensitivePath", null);
       });
@@ -721,6 +751,15 @@ async function joinViaRoomCode(
     const msg = formatError(err);
     setState("errorBanner", msg);
     throw err;
+  }
+}
+
+async function resyncRoom(): Promise<void> {
+  if (state.role !== "guest") return;
+  try {
+    await sendGuestAction({ type: "request_snapshot" });
+  } catch (err) {
+    setState("errorBanner", formatError(err));
   }
 }
 
@@ -1358,6 +1397,7 @@ export const sessionActions = {
   startHostingRoomCode,
   joinViaWs,
   joinViaRoomCode,
+  resyncRoom,
   disconnectRoom,
   submitChatInput,
   toggleMode,
