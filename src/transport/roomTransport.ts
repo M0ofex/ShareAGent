@@ -541,6 +541,19 @@ export class PeerRoomHostTransport extends BaseRoomTransport {
     conn.on("error", () => {
       void cleanup();
     });
+
+    const pc = (conn as unknown as { peerConnection?: RTCPeerConnection })
+      .peerConnection;
+    if (pc) {
+      pc.addEventListener("iceconnectionstatechange", () => {
+        if (
+          pc.iceConnectionState === "failed" ||
+          pc.iceConnectionState === "closed"
+        ) {
+          void cleanup();
+        }
+      });
+    }
   }
 
   private async syncPeersAndSendInitialSnapshot(
@@ -589,9 +602,12 @@ export class PeerRoomHostTransport extends BaseRoomTransport {
 
   private broadcastToPeers(event: RoomEvent): void {
     const serialized = JSON.stringify(event);
-    for (const conn of this.connections) {
-      if (conn.open) {
+    for (const conn of Array.from(this.connections)) {
+      if (!conn.open) continue;
+      try {
         conn.send(serialized);
+      } catch {
+        this.connections.delete(conn);
       }
     }
   }
@@ -738,6 +754,21 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
           this.scheduleReconnect();
         }
       });
+
+      const pc = (conn as unknown as { peerConnection?: RTCPeerConnection })
+        .peerConnection;
+      if (pc) {
+        pc.addEventListener("iceconnectionstatechange", () => {
+          if (
+            !this.manualClose &&
+            (pc.iceConnectionState === "failed" ||
+              pc.iceConnectionState === "disconnected" ||
+              pc.iceConnectionState === "closed")
+          ) {
+            this.scheduleReconnect();
+          }
+        });
+      }
     });
 
     peer.on("disconnected", () => {
