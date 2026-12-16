@@ -1019,6 +1019,7 @@ impl AppState {
         let mut llm_extra_messages: Vec<serde_json::Value> = Vec::new();
         let mut consecutive_tool_errors = 0usize;
         let mut steps_taken = 0usize;
+        let mut transient_stream_retries = 0usize;
         let mut current_change_source = ChangeSource::AgentPrompt;
 
         loop {
@@ -1167,6 +1168,32 @@ impl AppState {
                     }
                 }
                 StreamOutcome::FatalError(err) => {
+                    let is_transient = err.starts_with("Stream read error:")
+                        || err.starts_with("Request failed:")
+                        || err.contains("timed out");
+                    if is_transient && transient_stream_retries < 1 {
+                        transient_stream_retries += 1;
+                        crate::logger::log_warn(
+                            "llm",
+                            format!("Transient stream drop ({err}); retrying step automatically"),
+                        );
+                        {
+                            let mut guard = self.inner.lock().await;
+                            if let Some(pos) =
+                                guard.messages.iter().position(|m| m.id == assistant_id)
+                            {
+                                if guard.messages[pos].tool_calls.is_empty() {
+                                    guard.messages.remove(pos);
+                                }
+                            }
+                        }
+                        self.emit_event(RoomEvent::SystemNotice {
+                            text: "Stream interrupted; retrying step automatically...".to_string(),
+                            level: "warn".to_string(),
+                        });
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                        continue;
+                    }
                     self.post_system_message(&format!("Agent error: {err}"), "error")
                         .await;
                     self.pause_with_reason(&err).await;
@@ -1177,6 +1204,7 @@ impl AppState {
                     tool_calls,
                     tokens_used,
                 } => {
+                    transient_stream_retries = 0;
                     let est_tokens = tokens_used.max(((text.len() / 4) as u64).max(1));
                     {
                         let mut guard = self.inner.lock().await;
