@@ -1,5 +1,8 @@
 import { createSignal, onMount, Show } from "solid-js";
-import { AlertTriangle, X } from "lucide-solid";
+import { AlertTriangle, Download, X } from "lucide-solid";
+import { check, type Update } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { isTauriRuntime } from "./transport/roomTransport";
 import { ChatComposer } from "./components/ChatComposer";
 import { ChatTimeline } from "./components/ChatTimeline";
 import { ProviderDrawer } from "./components/ProviderDrawer";
@@ -14,10 +17,38 @@ export default function App() {
   const [composerDraft, setComposerDraft] = createSignal<string | undefined>(
     undefined,
   );
+  const [availableUpdate, setAvailableUpdate] = createSignal<Update | null>(null);
+  const [installingUpdate, setInstallingUpdate] = createSignal(false);
 
   onMount(() => {
     void store.initHostSession();
+    if (isTauriRuntime()) {
+      void check()
+        .then((update) => {
+          if (update) {
+            setAvailableUpdate(update);
+          }
+        })
+        .catch(() => {
+          // Ignore silent update check failures when offline or before first release
+        });
+    }
   });
+
+  const handleInstallUpdate = async () => {
+    const update = availableUpdate();
+    if (!update || installingUpdate()) return;
+    setInstallingUpdate(true);
+    try {
+      await update.downloadAndInstall();
+      await relaunch();
+    } catch (err) {
+      setInstallingUpdate(false);
+      store.setErrorBanner(
+        err instanceof Error ? err.message : "Failed to install update",
+      );
+    }
+  };
 
   const handleQuickPrompt = (text: string) => {
     if (text.startsWith("/")) {
@@ -71,6 +102,38 @@ export default function App() {
           onCreateTab={() => store.createTab()}
           onCloseTab={(id) => store.closeTab(id)}
         />
+
+        {/* Auto-Update Banner */}
+        <Show when={availableUpdate()}>
+          {(upd) => (
+            <div class="flex items-center justify-between gap-3 border-b border-emerald-500/40 bg-emerald-950/40 px-4 py-1.5 text-xs text-emerald-100">
+              <div class="flex items-center gap-2">
+                <Download class="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                <span>
+                  Update <strong>v{upd().version}</strong> is ready.
+                </span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={installingUpdate()}
+                  onClick={() => void handleInstallUpdate()}
+                  class="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+                >
+                  {installingUpdate() ? "Installing..." : "Update & Restart"}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dismiss update banner"
+                  onClick={() => setAvailableUpdate(null)}
+                  class="inline-flex h-6 w-6 items-center justify-center rounded text-emerald-300 hover:bg-emerald-900/50"
+                >
+                  <X class="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+        </Show>
 
         {/* Global Error Banner */}
         <Show when={store.state.errorBanner}>

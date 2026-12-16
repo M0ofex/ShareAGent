@@ -27,9 +27,18 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZEM0MzMzkzQjczNTU5NEUKUldST1dUVzNrek04L2RHYUNpRUEyYTdhQ2YxNDVDS3RBSDBJMFozVVM0Q1dPYk1FZnZJcURzZEgK",
+      "endpoints": [
+        "https://github.com/M0ofex/ShareAGent/releases/latest/download/latest.json"
+      ]
+    }
   }
 }
