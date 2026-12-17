@@ -3,6 +3,7 @@ name = "shareagent"
 version = "0.1.5"
 description = "Collaborative AI coding room"
 authors = ["ShareAGent"]
+license = "Apache-2.0"
 edition = "2021"
 
 [lib]

@@ -12,9 +12,10 @@ Pair-program with teammates and AI agents inside a shared desktop workspace — 
   <img src="https://img.shields.io/badge/SolidJS-1.9-2C4F7C?style=for-the-badge&logo=solid&logoColor=white" alt="SolidJS" />
   <img src="https://img.shields.io/badge/Rust-2021-EA580C?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" />
   <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/License-Apache_2.0-10B981?style=for-the-badge" alt="License Apache-2.0" />
 </p>
 
-[Features](#features) · [Architecture](#architecture) · [Slash Commands](#slash-commands) · [Getting Started](#getting-started) · [Project Structure](#project-structure)
+[Features](#features) · [Architecture](#architecture) · [Slash Commands](#slash-commands) · [Getting Started](#getting-started) · [Project Structure](#project-structure) · [License](#license)
 
 </div>
 
@@ -196,3 +197,9 @@ ShareAGent/
 ## Releases & Auto-Updates
 
 ShareAGent uses `tauri-plugin-updater` configured against GitHub Releases. Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish signed release artifacts.
+
+---
+
+## License
+
+Licensed under the **Apache License, Version 2.0** — see the [LICENSE](LICENSE) file for details.
