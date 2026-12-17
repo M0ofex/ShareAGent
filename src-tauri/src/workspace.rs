@@ -1,6 +1,6 @@
 use crate::types::{
     AgentMode, ChangeSource, CheckpointView, DiffCard, FileNode, GitStatusView, PreviewState,
-    TerminalCard,
+    ProjectScript, TerminalCard,
 };
 use base64::Engine as _;
 use notify::{Config as NotifyConfig, RecommendedWatcher, RecursiveMode, Watcher};
@@ -797,6 +797,40 @@ pub fn pick_free_local_port() -> Option<u16> {
         .map(|addr| addr.port())
 }
 
+pub fn list_project_scripts(workspace_root: &Path) -> Vec<ProjectScript> {
+    let mut scripts = Vec::new();
+    let pkg_path = workspace_root.join("package.json");
+    if let Ok(raw) = fs::read_to_string(&pkg_path) {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(obj) = val.get("scripts").and_then(|s| s.as_object()) {
+                let mut npm_scripts: Vec<ProjectScript> = obj
+                    .iter()
+                    .filter(|(name, cmd)| !name.trim().is_empty() && cmd.as_str().is_some())
+                    .map(|(name, _)| ProjectScript {
+                        name: name.clone(),
+                        command: format!("npm run {name}"),
+                    })
+                    .collect();
+                npm_scripts.sort_by(|a, b| a.name.cmp(&b.name));
+                scripts.extend(npm_scripts);
+            }
+        }
+    }
+
+    if workspace_root.join("Cargo.toml").is_file() {
+        scripts.push(ProjectScript {
+            name: "cargo check".to_string(),
+            command: "cargo check".to_string(),
+        });
+        scripts.push(ProjectScript {
+            name: "cargo test".to_string(),
+            command: "cargo test".to_string(),
+        });
+    }
+
+    scripts
+}
+
 pub fn configure_preview(
     local_port: Option<u16>,
     auto_verify_cmd: Option<String>,
@@ -1459,6 +1493,25 @@ mod tests {
             }
         }
         assert!(found_manual, "Expected watcher to capture src/manual.ts edit");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn lists_project_scripts_from_package_json_and_cargo_toml() {
+        let root = std::env::temp_dir().join(format!("shareagent_scripts_test_{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("package.json"),
+            r#"{"name":"demo","scripts":{"test":"vitest","dev":"vite"}}"#,
+        )
+        .unwrap();
+        fs::write(root.join("Cargo.toml"), "[package]\nname=\"demo\"\n").unwrap();
+
+        let scripts = list_project_scripts(&root);
+        let names: Vec<&str> = scripts.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["dev", "test", "cargo check", "cargo test"]);
+        assert_eq!(scripts[0].command, "npm run dev");
 
         let _ = fs::remove_dir_all(&root);
     }

@@ -282,6 +282,7 @@ mod tests {
                 diffs: vec![],
                 terminals: vec![],
                 approval: None,
+                attachments: vec![],
             }],
             queue: vec![],
             turn: TurnState::default(),
@@ -312,6 +313,7 @@ mod tests {
             },
             connected_peers: vec![],
             context_char_estimate: 21,
+            project_scripts: vec![],
         };
 
         let persisted = PersistedSession::from_runtime(&snapshot, &[slot]);

@@ -220,9 +220,10 @@ pub async fn dispatch_client_action(
         ClientAction::SendPrompt {
             author_label,
             content,
+            attachments,
         } => {
             state
-                .send_prompt(PeerRole::Guest, author_label, content)
+                .send_prompt(PeerRole::Guest, author_label, content, attachments)
                 .await?;
             Ok(None)
         }

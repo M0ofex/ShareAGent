@@ -29,6 +29,7 @@ import {
   ToolCallInlineCard,
   UnifiedDiffInlineCard,
 } from "./InlineCards";
+import { MessageContent } from "./MessageContent";
 
 export interface ChatTimelineProps {
   role: PeerRole;
@@ -391,17 +392,66 @@ export function ChatTimeline(props: ChatTimelineProps) {
                       </span>
                     </div>
 
-                    {/* Message Body + Streaming Cursor */}
-                    <Show when={msg.content || msg.streaming}>
-                      <div class="text-sm leading-relaxed text-zinc-100 whitespace-pre-wrap break-words">
-                        {msg.content}
-                        <Show when={msg.streaming}>
-                          <span
-                            class="ml-0.5 inline-block h-4 w-2 translate-y-0.5 rounded-xs bg-emerald-400 animate-pulse"
-                            aria-hidden="true"
-                          />
-                        </Show>
-                      </div>
+                    {/* Message Body, Attachments + Streaming Cursor */}
+                    <Show
+                      when={
+                        msg.content ||
+                        msg.streaming ||
+                        (msg.attachments && msg.attachments.length > 0)
+                      }
+                    >
+                      <Show
+                        when={msg.author === "agent"}
+                        fallback={
+                          <div class="space-y-2">
+                            <Show when={msg.content}>
+                              <div class="text-sm leading-relaxed text-zinc-100 whitespace-pre-wrap break-words">
+                                {msg.content}
+                              </div>
+                            </Show>
+                            <Show
+                              when={
+                                msg.attachments && msg.attachments.length > 0
+                              }
+                            >
+                              <div class="flex flex-wrap gap-2 pt-0.5">
+                                <For
+                                  each={(msg.attachments ?? []).filter((u) =>
+                                    u.startsWith("data:image/"),
+                                  )}
+                                >
+                                  {(src, idx) => (
+                                    <a
+                                      href={src}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      class="block overflow-hidden rounded-md border border-zinc-700/80 bg-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+                                    >
+                                      <img
+                                        src={src}
+                                        alt={`Attached screenshot ${idx() + 1} from ${msg.author_label || msg.author}`}
+                                        class="max-h-48 max-w-xs object-contain"
+                                      />
+                                    </a>
+                                  )}
+                                </For>
+                              </div>
+                            </Show>
+                          </div>
+                        }
+                      >
+                        <div class="text-sm leading-relaxed text-zinc-100 break-words">
+                          <Show when={msg.content}>
+                            <MessageContent content={msg.content} />
+                          </Show>
+                          <Show when={msg.streaming}>
+                            <span
+                              class="mt-1 inline-block h-4 w-2 rounded-xs bg-emerald-400 animate-pulse"
+                              aria-hidden="true"
+                            />
+                          </Show>
+                        </div>
+                      </Show>
                     </Show>
 
                     {/* Collapsible Inline Tool Calls, Diffs, Terminals & Host Approval Cards */}
@@ -528,7 +578,12 @@ export function ChatTimeline(props: ChatTimelineProps) {
                     >
                       {item.author_label}:
                     </span>
-                    <span class="truncate text-zinc-300">{item.content}</span>
+                    <span class="truncate text-zinc-300">
+                      {item.content ||
+                        (item.attachments?.length
+                          ? `[${item.attachments.length} image(s)]`
+                          : "")}
+                    </span>
                   </span>
                 )}
               </For>

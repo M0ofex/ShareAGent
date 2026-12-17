@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { AlertTriangle, Download, X } from "lucide-solid";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -31,11 +31,31 @@ export default function App() {
         e.reason instanceof Error ? e.reason.message : String(e.reason);
       store.appendClientLog("error", "app", `Unhandled rejection: ${reason}`);
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "p"
+      ) {
+        e.preventDefault();
+        store.setActiveSideTab("explorer");
+        queueMicrotask(() => {
+          const input = document.getElementById(
+            "explorer-file-search",
+          ) as HTMLInputElement | null;
+          input?.focus();
+          input?.select();
+        });
+      }
+    };
     window.addEventListener("error", onWinError);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
+    window.addEventListener("keydown", onKeyDown);
     onCleanup(() => {
       window.removeEventListener("error", onWinError);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
+      window.removeEventListener("keydown", onKeyDown);
     });
     if (isTauriRuntime()) {
       void check()
@@ -47,6 +67,23 @@ export default function App() {
         .catch(() => {
           // Ignore silent update check failures when offline or before first release
         });
+    }
+  });
+
+  createEffect(() => {
+    const hasPendingApproval = store.state.snapshot.messages.some(
+      (m) => m.approval !== null && m.approval.resolved === null,
+    );
+    const isBusy =
+      store.state.snapshot.turn.busy ||
+      (store.state.snapshot.tabs ?? []).some((t) => t.busy);
+
+    if (hasPendingApproval) {
+      document.title = "\u26A0 Approval Needed \u2014 ShareAGent";
+    } else if (isBusy) {
+      document.title = "Working... \u2014 ShareAGent";
+    } else {
+      document.title = "ShareAGent";
     }
   });
 
@@ -206,7 +243,9 @@ export default function App() {
               contextCharEstimate={store.state.snapshot.context_char_estimate}
               draftSignal={composerDraft()}
               onConsumeDraftSignal={() => setComposerDraft(undefined)}
-              onSubmit={(text) => store.submitChatInput(text)}
+              onSubmit={(text, attachments) =>
+                store.submitChatInput(text, attachments)
+              }
               onEmergencyStop={() => store.emergencyStop()}
             />
           </main>
@@ -226,6 +265,7 @@ export default function App() {
               checkpoints={store.state.snapshot.checkpoints}
               preview={store.state.snapshot.preview}
               guestPreviewHtml={store.state.guestPreviewHtml}
+              projectScripts={store.state.snapshot.project_scripts ?? []}
               onSelectTab={(tab) => store.setActiveSideTab(tab)}
               onClose={() => store.setActiveSideTab("none")}
               onRefreshFiles={() => store.refreshFiles()}
@@ -239,6 +279,7 @@ export default function App() {
                 store.updatePreviewConfig(port, cmd)
               }
               onLoadGuestPreview={(path) => store.loadGuestPreview(path)}
+              onRunQuickScript={(name, cmd) => store.runQuickScript(name, cmd)}
             />
           </Show>
         </div>

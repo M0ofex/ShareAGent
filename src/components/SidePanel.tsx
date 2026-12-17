@@ -11,8 +11,11 @@ import {
   Globe,
   History,
   Lock,
+  Play,
   RefreshCw,
   RotateCcw,
+  Search,
+  Terminal,
   X,
 } from "lucide-solid";
 import type {
@@ -22,6 +25,7 @@ import type {
   FileNode,
   PeerRole,
   PreviewState,
+  ProjectScript,
 } from "../types";
 import { ChangeSourceBadge, UnifiedDiffInlineCard } from "./InlineCards";
 import type { SideTab } from "./TopBar";
@@ -42,6 +46,7 @@ export interface SidePanelProps {
   checkpoints: CheckpointView[];
   preview: PreviewState;
   guestPreviewHtml: string | null;
+  projectScripts?: ProjectScript[];
   onSelectTab: (tab: Exclude<SideTab, "none">) => void;
   onClose: () => void;
   onRefreshFiles: () => void | Promise<void>;
@@ -54,6 +59,7 @@ export interface SidePanelProps {
     autoVerifyCmd?: string,
   ) => void | Promise<void>;
   onLoadGuestPreview: (path?: string) => void | Promise<void>;
+  onRunQuickScript?: (name: string, command: string) => void | Promise<void>;
 }
 
 function isSensitiveFile(node: FileNode): boolean {
@@ -179,7 +185,28 @@ function FileTreeItem(props: {
   );
 }
 
+function flattenMatchingFiles(
+  nodes: readonly FileNode[],
+  needle: string,
+  acc: FileNode[] = [],
+): FileNode[] {
+  for (const node of nodes) {
+    if (node.is_dir) {
+      if (node.children) {
+        flattenMatchingFiles(node.children, needle, acc);
+      }
+    } else if (
+      node.path.toLowerCase().includes(needle) ||
+      node.name.toLowerCase().includes(needle)
+    ) {
+      acc.push(node);
+    }
+  }
+  return acc;
+}
+
 export function SidePanel(props: SidePanelProps) {
+  const [fileFilter, setFileFilter] = createSignal("");
   const [pendingSensitivePath, setPendingSensitivePath] = createSignal<
     string | null
   >(null);
@@ -241,6 +268,16 @@ export function SidePanel(props: SidePanelProps) {
     setPendingSensitivePath(null);
     props.onCancelSensitivePrompt?.();
   };
+
+  const normalizedFileQuery = createMemo(() =>
+    fileFilter().trim().toLowerCase(),
+  );
+
+  const flatMatchedFiles = createMemo(() => {
+    const q = normalizedFileQuery();
+    if (!q) return [];
+    return flattenMatchingFiles(props.fileTree, q);
+  });
 
   const filteredDiffs = createMemo(() => {
     const f = diffFilter();
@@ -368,6 +405,42 @@ export function SidePanel(props: SidePanelProps) {
             </button>
           </div>
 
+          <search class="border-b border-zinc-800 bg-zinc-950/60 px-3 py-2">
+            <label for="explorer-file-search" class="sr-only">
+              Filter files
+            </label>
+            <div class="relative flex items-center">
+              <Search
+                class="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500"
+                aria-hidden="true"
+              />
+              <input
+                id="explorer-file-search"
+                type="search"
+                value={fileFilter()}
+                onInput={(e) => setFileFilter(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.isComposing &&
+                    e.keyCode !== 229
+                  ) {
+                    const first = flatMatchedFiles()[0];
+                    if (first) {
+                      e.preventDefault();
+                      handlePickFile(first);
+                    }
+                  }
+                }}
+                placeholder="Filter files... (Ctrl+P)"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck={false}
+                class="h-8 w-full rounded-md border border-zinc-700/80 bg-zinc-900 pl-8 pr-2.5 font-mono text-xs text-zinc-100 placeholder:font-sans placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
+              />
+            </div>
+          </search>
+
           {/* Sensitive File Confirmation Gate */}
           <Show when={activeSensitivePath()}>
             {(path) => (
@@ -425,22 +498,88 @@ export function SidePanel(props: SidePanelProps) {
                 </div>
               }
             >
-              <ul
-                role="tree"
-                aria-label="Workspace files"
-                class="m-0 list-none p-0 space-y-0.5"
+              <Show
+                when={!normalizedFileQuery()}
+                fallback={
+                  <Show
+                    when={flatMatchedFiles().length > 0}
+                    fallback={
+                      <div class="px-3 py-5 text-center text-xs text-zinc-500">
+                        No files matching "{fileFilter().trim()}".
+                      </div>
+                    }
+                  >
+                    <ul
+                      aria-label="Filtered workspace files"
+                      class="m-0 list-none p-0 space-y-0.5"
+                    >
+                      <For each={flatMatchedFiles()}>
+                        {(node) => {
+                          const sensitive = () => isSensitiveFile(node);
+                          return (
+                            <li>
+                              <button
+                                type="button"
+                                onClick={() => handlePickFile(node)}
+                                class={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400 ${
+                                  props.selectedFile?.path === node.path
+                                    ? "bg-zinc-800 text-zinc-100"
+                                    : "text-zinc-300 hover:bg-zinc-800/60"
+                                }`}
+                              >
+                                <Show
+                                  when={sensitive()}
+                                  fallback={
+                                    <FileCode2
+                                      class="h-3.5 w-3.5 shrink-0 text-zinc-400"
+                                      aria-hidden="true"
+                                    />
+                                  }
+                                >
+                                  <Lock
+                                    class="h-3.5 w-3.5 shrink-0 text-amber-400"
+                                    aria-hidden="true"
+                                  />
+                                </Show>
+                                <div class="min-w-0 flex-1">
+                                  <div class="truncate font-mono text-[11px] font-medium text-zinc-100">
+                                    {node.name}
+                                  </div>
+                                  <div class="truncate font-mono text-[10px] text-zinc-500">
+                                    {node.path}
+                                  </div>
+                                </div>
+                                <Show when={sensitive()}>
+                                  <span class="rounded border border-amber-500/40 bg-amber-500/15 px-1 py-0.2 text-[9px] font-medium text-amber-300">
+                                    sensitive
+                                  </span>
+                                </Show>
+                              </button>
+                            </li>
+                          );
+                        }}
+                      </For>
+                    </ul>
+                  </Show>
+                }
               >
-                <For each={props.fileTree}>
-                  {(node) => (
-                    <FileTreeItem
-                      node={node}
-                      depth={0}
-                      selectedPath={props.selectedFile?.path ?? null}
-                      onPickFile={handlePickFile}
-                    />
-                  )}
-                </For>
-              </ul>
+                <ul
+                  role="tree"
+                  aria-label="Workspace files"
+                  class="m-0 list-none p-0 space-y-0.5"
+                >
+                  <For each={props.fileTree}>
+                    {(node) => (
+                      <FileTreeItem
+                        node={node}
+                        depth={0}
+                        selectedPath={props.selectedFile?.path ?? null}
+                        onPickFile={handlePickFile}
+                      />
+                    )}
+                  </For>
+                </ul>
+              </Show>
             </Show>
           </div>
 
@@ -634,6 +773,60 @@ export function SidePanel(props: SidePanelProps) {
       {/* TAB 3: SHARED APP PREVIEW & GUEST PREVIEW FORWARDING */}
       <Show when={props.activeTab === "preview"}>
         <div class="flex min-h-0 flex-1 flex-col p-3 gap-3 text-xs">
+          {/* Quick Run Scripts Section */}
+          <Show when={(props.projectScripts?.length ?? 0) > 0}>
+            <section
+              aria-label="Quick Run Scripts"
+              class="rounded-lg border border-zinc-800 bg-zinc-950 p-2.5 space-y-2"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 font-semibold text-zinc-200">
+                  <Terminal
+                    class="h-3.5 w-3.5 text-emerald-400"
+                    aria-hidden="true"
+                  />
+                  <span>Quick Run Scripts</span>
+                </span>
+                <span class="text-[10px] text-zinc-500">
+                  {props.role === "host"
+                    ? "Streams output to shared chat"
+                    : "Host workspace scripts"}
+                </span>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <For each={props.projectScripts ?? []}>
+                  {(script) => (
+                    <Show
+                      when={props.role === "host" && props.onRunQuickScript}
+                      fallback={
+                        <span class="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-400">
+                          {script.name}
+                        </span>
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void props.onRunQuickScript?.(
+                            script.name,
+                            script.command,
+                          )
+                        }
+                        class="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-zinc-700/80 bg-zinc-900 px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-200 hover:border-emerald-500/50 hover:bg-zinc-800 hover:text-emerald-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
+                      >
+                        <Play
+                          class="h-2.5 w-2.5 fill-current text-emerald-400"
+                          aria-hidden="true"
+                        />
+                        <span>{script.name}</span>
+                      </button>
+                    </Show>
+                  )}
+                </For>
+              </div>
+            </section>
+          </Show>
+
           {/* Host Preview + Auto-Verify Configuration */}
           <Show
             when={props.role === "host"}

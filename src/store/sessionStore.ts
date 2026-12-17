@@ -108,6 +108,7 @@ function createEmptySnapshot(): SessionSnapshot {
     },
     connected_peers: [],
     context_char_estimate: 0,
+    project_scripts: [],
   };
 }
 
@@ -1070,11 +1071,18 @@ function resolveSwitchSlotTarget(query: string): ProviderSlotView | undefined {
   );
 }
 
-async function submitChatInput(rawText: string): Promise<void> {
+async function submitChatInput(
+  rawText: string,
+  attachments?: string[],
+): Promise<void> {
   const trimmed = rawText.trim();
-  if (!trimmed) return;
+  const cleanAttachments = (attachments ?? []).filter(
+    (item) => item.trim().length > 0,
+  );
+  if (!trimmed && cleanAttachments.length === 0) return;
 
-  const slash = parseSlashCommand(trimmed);
+  const slash =
+    cleanAttachments.length === 0 ? parseSlashCommand(trimmed) : null;
   if (slash) {
     switch (slash.name) {
       case "plan":
@@ -1127,6 +1135,7 @@ async function submitChatInput(rawText: string): Promise<void> {
         payload: {
           author_label: state.authorLabel,
           content: trimmed,
+          attachments: cleanAttachments,
         },
       });
       return;
@@ -1136,6 +1145,7 @@ async function submitChatInput(rawText: string): Promise<void> {
       await tauriInvoke<void>("send_prompt", {
         content: trimmed,
         authorLabel: state.authorLabel,
+        attachments: cleanAttachments,
       });
       return;
     }
@@ -1156,8 +1166,24 @@ async function submitChatInput(rawText: string): Promise<void> {
         diffs: [],
         terminals: [],
         approval: null,
+        attachments: cleanAttachments,
       },
     });
+  } catch (err) {
+    setState("errorBanner", formatError(err));
+  }
+}
+
+async function runQuickScript(name: string, command: string): Promise<void> {
+  if (state.role !== "host") {
+    setState("errorBanner", "Only the Host can run workspace scripts.");
+    return;
+  }
+  setState("errorBanner", null);
+  try {
+    if (isTauriRuntime()) {
+      await tauriInvoke<void>("run_quick_script", { name, command });
+    }
   } catch (err) {
     setState("errorBanner", formatError(err));
   }
@@ -1400,6 +1426,7 @@ export const sessionActions = {
   resyncRoom,
   disconnectRoom,
   submitChatInput,
+  runQuickScript,
   toggleMode,
   emergencyStop,
   retryLastStep,

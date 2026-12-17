@@ -96,6 +96,7 @@ export interface ChatMessage {
   diffs: DiffCard[];
   terminals: TerminalCard[];
   approval: ApprovalRequest | null;
+  attachments?: string[];
 }
 
 export interface CheckpointView {
@@ -127,6 +128,7 @@ export interface QueuedPrompt {
   author_label: string;
   content: string;
   timestamp: number;
+  attachments?: string[];
 }
 
 export interface TurnState {
@@ -144,6 +146,11 @@ export interface FileNode {
   is_dir: boolean;
   children: FileNode[] | null;
   sensitive: boolean;
+}
+
+export interface ProjectScript {
+  name: string;
+  command: string;
 }
 
 export interface TabSummary {
@@ -171,6 +178,7 @@ export interface SessionSnapshot {
   preview: PreviewState;
   connected_peers: string[];
   context_char_estimate: number;
+  project_scripts?: ProjectScript[];
 }
 
 export interface StateMetaPayload {
@@ -262,7 +270,14 @@ export interface RemoteModelOption {
 
 export type ClientAction =
   | { type: "request_snapshot" }
-  | { type: "send_prompt"; payload: { author_label: string; content: string } }
+  | {
+      type: "send_prompt";
+      payload: {
+        author_label: string;
+        content: string;
+        attachments?: string[];
+      };
+    }
   | { type: "set_mode"; payload: { mode: AgentMode } }
   | { type: "stop_generation" }
   | { type: "retry_last_step" }

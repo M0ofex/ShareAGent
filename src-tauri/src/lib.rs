@@ -58,12 +58,29 @@ async fn send_prompt(
     state: State<'_, AppState>,
     content: String,
     author_label: Option<String>,
+    attachments: Option<Vec<String>>,
 ) -> Result<(), String> {
     let label = author_label
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Host".to_string());
-    state.send_prompt(PeerRole::Host, label, content).await
+    state
+        .send_prompt(
+            PeerRole::Host,
+            label,
+            content,
+            attachments.unwrap_or_default(),
+        )
+        .await
+}
+
+#[tauri::command]
+async fn run_quick_script(
+    state: State<'_, AppState>,
+    name: String,
+    command: String,
+) -> Result<(), String> {
+    state.run_quick_script(name, command).await
 }
 
 #[tauri::command]
@@ -246,6 +263,7 @@ pub fn run() {
             close_tab,
             set_workspace,
             send_prompt,
+            run_quick_script,
             set_mode,
             stop_generation,
             retry_last_step,

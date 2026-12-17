@@ -13,10 +13,11 @@ use crate::types::{
 };
 use crate::workspace::{
     check_tool_approval, configure_preview, execute_tool, fetch_preview_proxy,
-    inspect_git_status, is_destructive_git_command, list_files, mark_agent_write,
-    new_agent_write_tracker, now_millis, read_file, run_auto_verify, run_command_streaming,
-    start_workspace_watcher, tool_definitions, undo_last_checkpoint as ws_undo_last_checkpoint,
-    AgentWriteTracker, PreviewProxyResult, ReadFileOutput, ToolApprovalNeed,
+    inspect_git_status, is_destructive_git_command, list_files, list_project_scripts,
+    mark_agent_write, new_agent_write_tracker, now_millis, read_file, run_auto_verify,
+    run_command_streaming, start_workspace_watcher, tool_definitions,
+    undo_last_checkpoint as ws_undo_last_checkpoint, AgentWriteTracker, PreviewProxyResult,
+    ReadFileOutput, ToolApprovalNeed,
 };
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -45,7 +46,7 @@ struct TabSession {
     checkpoints: Vec<CheckpointView>,
     git_status: GitStatusView,
     preview: PreviewState,
-    last_failed_prompt: Option<(PeerRole, String, String)>,
+    last_failed_prompt: Option<(PeerRole, String, String, Vec<String>)>,
     active_abort: Option<AbortHandle>,
     cancel_tx: Option<watch::Sender<bool>>,
     pending_approvals: HashMap<String, oneshot::Sender<bool>>,
@@ -253,6 +254,11 @@ impl SessionInner {
             .unwrap_or(0);
         let tab = &mut self.tabs[idx];
         tab.turn.active_slot_id = active_slot_id.clone();
+        let project_scripts = tab
+            .workspace_root
+            .as_deref()
+            .map(list_project_scripts)
+            .unwrap_or_default();
 
         SessionSnapshot {
             session_id: tab.session_id.clone(),
@@ -272,6 +278,7 @@ impl SessionInner {
             checkpoints: tab.checkpoints.clone(),
             git_status: tab.git_status.clone(),
             preview: tab.preview.clone(),
+            project_scripts,
             connected_peers,
             context_char_estimate: tab.context_char_estimate(),
         }
@@ -368,6 +375,7 @@ impl AppState {
                         checkpoints: t.checkpoints.clone(),
                         git_status: t.git_status.clone(),
                         preview: t.preview.clone(),
+                        project_scripts: Vec::new(),
                         connected_peers: Vec::new(),
                         context_char_estimate: 0,
                     };
@@ -591,16 +599,19 @@ impl AppState {
         author: PeerRole,
         author_label: String,
         content: String,
+        attachments: Vec<String>,
     ) -> Result<(), String> {
         let trimmed = content.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() && attachments.is_empty() {
             return Err("Prompt cannot be empty".to_string());
         }
 
         // Handle backend slash commands directly
-        if let Some(handled) = self.try_handle_slash_command(author, trimmed).await? {
-            let _ = handled;
-            return Ok(());
+        if attachments.is_empty() {
+            if let Some(handled) = self.try_handle_slash_command(author, trimmed).await? {
+                let _ = handled;
+                return Ok(());
+            }
         }
 
         let clean_label = if author_label.trim().is_empty() {
@@ -613,7 +624,13 @@ impl AppState {
         };
         crate::logger::log_info(
             "chat",
-            format!("Prompt from {:?} ({}) [{} chars]", author, clean_label, trimmed.len()),
+            format!(
+                "Prompt from {:?} ({}) [{} chars, {} attachments]",
+                author,
+                clean_label,
+                trimmed.len(),
+                attachments.len()
+            ),
         );
 
         let should_start_now = {
@@ -625,6 +642,7 @@ impl AppState {
                     author_label: clean_label.clone(),
                     content: trimmed.to_string(),
                     timestamp: now_millis(),
+                    attachments: attachments.clone(),
                 });
                 let meta = guard.state_meta_event();
                 drop(guard);
@@ -636,7 +654,7 @@ impl AppState {
         };
 
         if should_start_now {
-            self.start_turn(author, clean_label, trimmed.to_string())
+            self.start_turn(author, clean_label, trimmed.to_string(), attachments)
                 .await;
         }
         Ok(())
@@ -690,6 +708,7 @@ impl AppState {
         author: PeerRole,
         author_label: String,
         content: String,
+        attachments: Vec<String>,
     ) -> watch::Receiver<bool> {
         let prompt_id = format!("msg-{}", Uuid::new_v4());
         let user_msg = ChatMessage {
@@ -704,6 +723,7 @@ impl AppState {
             slot_id: None,
             model_badge: None,
             streaming: false,
+            attachments: attachments.clone(),
             tool_calls: Vec::new(),
             diffs: Vec::new(),
             terminals: Vec::new(),
@@ -719,7 +739,7 @@ impl AppState {
             guard.turn.active_author = Some(author);
             guard.turn.retry_available = false;
             guard.turn.loop_paused_reason = None;
-            guard.last_failed_prompt = Some((author, author_label, content));
+            guard.last_failed_prompt = Some((author, author_label, content, attachments));
             guard.cancel_tx = Some(cancel_tx);
             guard.state_meta_event()
         };
@@ -729,13 +749,23 @@ impl AppState {
         cancel_rx
     }
 
-    async fn start_turn(&self, author: PeerRole, author_label: String, content: String) {
-        let cancel_rx = self.prepare_turn(author, author_label, content).await;
+    async fn start_turn(
+        &self,
+        author: PeerRole,
+        author_label: String,
+        content: String,
+        attachments: Vec<String>,
+    ) {
+        let cancel_rx = self
+            .prepare_turn(author, author_label, content, attachments)
+            .await;
         let state = self.clone();
         let join = tokio::spawn(async move {
             let mut rx = cancel_rx;
             while let Some(q) = state.run_turn_loop(rx).await {
-                rx = state.prepare_turn(q.author, q.author_label, q.content).await;
+                rx = state
+                    .prepare_turn(q.author, q.author_label, q.content, q.attachments)
+                    .await;
             }
         });
 
@@ -801,10 +831,116 @@ impl AppState {
             guard.last_failed_prompt.clone()
         };
 
-        let Some((author, label, content)) = last else {
+        let Some((author, label, content, attachments)) = last else {
             return Err("No previous step available to retry".to_string());
         };
-        self.start_turn(author, label, content).await;
+        self.start_turn(author, label, content, attachments).await;
+        Ok(())
+    }
+
+    pub async fn run_quick_script(&self, name: String, command: String) -> Result<(), String> {
+        let cmd = command.trim().to_string();
+        if cmd.is_empty() {
+            return Err("Script command cannot be empty".to_string());
+        }
+        let ws_root = {
+            let guard = self.inner.lock().await;
+            guard
+                .workspace_root
+                .clone()
+                .ok_or_else(|| "Workspace root is not set".to_string())?
+        };
+
+        let msg_id = format!("script-{}", Uuid::new_v4());
+        let term_id = format!("term-{}", Uuid::new_v4());
+        let label = if name.trim().is_empty() {
+            cmd.clone()
+        } else {
+            name.trim().to_string()
+        };
+
+        let term_card = TerminalCard {
+            id: term_id.clone(),
+            command: cmd.clone(),
+            output: String::new(),
+            exit_code: None,
+            status: "running".to_string(),
+            is_git_destructive: is_destructive_git_command(&cmd),
+        };
+
+        let sys_msg = ChatMessage {
+            id: msg_id.clone(),
+            author: MessageAuthor::System,
+            author_label: "Quick Run".to_string(),
+            content: format!("Running script `{label}` (`{cmd}`)..."),
+            timestamp: now_millis(),
+            slot_id: None,
+            model_badge: None,
+            streaming: false,
+            attachments: Vec::new(),
+            tool_calls: Vec::new(),
+            diffs: Vec::new(),
+            terminals: vec![term_card],
+            approval: None,
+        };
+
+        {
+            let mut guard = self.inner.lock().await;
+            guard.messages.push(sys_msg.clone());
+        }
+        self.emit_event(RoomEvent::MessageUpsert(sys_msg));
+
+        let state = self.clone();
+        tokio::spawn(async move {
+            let stream_state = state.clone();
+            let stream_msg_id = msg_id.clone();
+            let stream_term_id = term_id.clone();
+            let res = run_command_streaming(
+                &ws_root,
+                &cmd,
+                Some(term_id.clone()),
+                |chunk, exit_code, status| {
+                    stream_state.emit_event(RoomEvent::TerminalOutput {
+                        terminal_id: stream_term_id.clone(),
+                        message_id: stream_msg_id.clone(),
+                        chunk: chunk.to_string(),
+                        exit_code,
+                        status: status.to_string(),
+                    });
+                },
+            )
+            .await;
+
+            match res {
+                Ok(completed_term) => {
+                    let updated = {
+                        let mut guard = state.inner.lock().await;
+                        guard
+                            .messages
+                            .iter_mut()
+                            .find(|m| m.id == msg_id)
+                            .map(|m| {
+                                if let Some(t) = m.terminals.iter_mut().find(|t| t.id == term_id) {
+                                    *t = completed_term.clone();
+                                } else {
+                                    m.terminals.push(completed_term.clone());
+                                }
+                                m.clone()
+                            })
+                    };
+                    if let Some(m) = updated {
+                        state.emit_event(RoomEvent::MessageUpsert(m));
+                    }
+                    state.persist_current().await;
+                }
+                Err(err) => {
+                    state
+                        .post_system_message(&format!("Script `{label}` failed: {err}"), "error")
+                        .await;
+                }
+            }
+        });
+
         Ok(())
     }
 
@@ -1103,6 +1239,7 @@ impl AppState {
                 slot_id: Some(slot.id.clone()),
                 model_badge: Some(model_badge),
                 streaming: true,
+                attachments: Vec::new(),
                 tool_calls: Vec::new(),
                 diffs: Vec::new(),
                 terminals: Vec::new(),
@@ -1781,6 +1918,7 @@ impl AppState {
             slot_id: None,
             model_badge: None,
             streaming: false,
+            attachments: Vec::new(),
             tool_calls: Vec::new(),
             diffs: Vec::new(),
             terminals: Vec::new(),
@@ -2089,6 +2227,7 @@ pub fn compact_messages_vec(
         slot_id: None,
         model_badge: None,
         streaming: false,
+        attachments: Vec::new(),
         tool_calls: Vec::new(),
         diffs: Vec::new(),
         terminals: Vec::new(),
@@ -2123,7 +2262,7 @@ fn build_llm_messages(
 
     let mut out = Vec::new();
     for msg in messages {
-        if msg.content.trim().is_empty() {
+        if msg.content.trim().is_empty() && msg.attachments.is_empty() {
             continue;
         }
         if msg.author == MessageAuthor::System {
@@ -2140,14 +2279,35 @@ fn build_llm_messages(
         };
         let text = match msg.author {
             MessageAuthor::Host | MessageAuthor::Guest => {
-                format!("[{}]: {}", msg.author_label, msg.content)
+                if msg.content.trim().is_empty() {
+                    format!("[{}]: (attached image)", msg.author_label)
+                } else {
+                    format!("[{}]: {}", msg.author_label, msg.content)
+                }
             }
             _ => msg.content.clone(),
         };
-        out.push(serde_json::json!({
-            "role": role,
-            "content": text
-        }));
+        if msg.attachments.is_empty() {
+            out.push(serde_json::json!({
+                "role": role,
+                "content": text
+            }));
+        } else {
+            let mut parts = vec![serde_json::json!({
+                "type": "text",
+                "text": text
+            })];
+            for url in &msg.attachments {
+                parts.push(serde_json::json!({
+                    "type": "image_url",
+                    "image_url": { "url": url }
+                }));
+            }
+            out.push(serde_json::json!({
+                "role": role,
+                "content": parts
+            }));
+        }
     }
 
     out.insert(
@@ -2175,6 +2335,7 @@ mod tests {
             slot_id: None,
             model_badge: None,
             streaming: false,
+            attachments: vec![],
             tool_calls: vec![],
             diffs: vec![],
             terminals: vec![],
@@ -2222,7 +2383,12 @@ mod tests {
         }
 
         state
-            .send_prompt(PeerRole::Guest, "Alice".to_string(), "Check auth".to_string())
+            .send_prompt(
+                PeerRole::Guest,
+                "Alice".to_string(),
+                "Check auth".to_string(),
+                vec![],
+            )
             .await
             .unwrap();
         let snap_queued = state.get_snapshot().await;

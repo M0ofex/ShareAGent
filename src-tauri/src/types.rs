@@ -230,6 +230,8 @@ pub struct ChatMessage {
     pub terminals: Vec<TerminalCard>,
     #[serde(default)]
     pub approval: Option<ApprovalRequest>,
+    #[serde(default)]
+    pub attachments: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +271,8 @@ pub struct QueuedPrompt {
     pub author_label: String,
     pub content: String,
     pub timestamp: u64,
+    #[serde(default)]
+    pub attachments: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -295,6 +299,12 @@ pub struct FileNode {
     pub children: Option<Vec<FileNode>>,
     #[serde(default)]
     pub sensitive: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectScript {
+    pub name: String,
+    pub command: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,6 +347,8 @@ pub struct SessionSnapshot {
     pub connected_peers: Vec<String>,
     #[serde(default)]
     pub context_char_estimate: usize,
+    #[serde(default)]
+    pub project_scripts: Vec<ProjectScript>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -407,6 +419,8 @@ pub enum ClientAction {
     SendPrompt {
         author_label: String,
         content: String,
+        #[serde(default)]
+        attachments: Vec<String>,
     },
     SetMode {
         mode: AgentMode,
@@ -470,6 +484,7 @@ mod tests {
         let send = ClientAction::SendPrompt {
             author_label: "Alice".to_string(),
             content: "Build login form".to_string(),
+            attachments: vec![],
         };
         let json = serde_json::to_string(&send).unwrap();
         assert!(json.contains(r#""type":"send_prompt""#));
