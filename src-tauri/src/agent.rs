@@ -3,7 +3,7 @@ use crate::persistence::{
     PersistedTab, PersistedTabsState,
 };
 use crate::pool::{
-    fetch_available_models, test_slot_connectivity, ProviderPool, RemoteModelOption,
+    fetch_available_models, scrub_secret, test_slot_connectivity, ProviderPool, RemoteModelOption,
     DEFAULT_RATE_LIMIT_COOLDOWN_MS,
 };
 use crate::types::{
@@ -330,11 +330,95 @@ impl AppState {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
-        Self {
+        let state = Self {
             inner: Arc::new(Mutex::new(SessionInner::new())),
             broadcast_tx,
             event_sink,
             http_client,
+        };
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            if let Ok(mut guard) = state.inner.try_lock() {
+                let roots: Vec<(String, PathBuf)> = guard
+                    .tabs
+                    .iter()
+                    .filter_map(|t| {
+                        t.workspace_root
+                            .as_ref()
+                            .filter(|_| t.watcher.is_none())
+                            .and_then(|p| std::fs::canonicalize(p).ok())
+                            .map(|c| (t.id.clone(), c))
+                    })
+                    .collect();
+                for (tab_id, canon) in roots {
+                    if let Some(tab) = guard.tab_by_id_mut(&tab_id) {
+                        state.attach_watcher_for_tab(tab, &canon, &rt);
+                    }
+                }
+            }
+        }
+        state
+    }
+
+    fn attach_watcher_for_tab(
+        &self,
+        tab: &mut TabSession,
+        canon: &Path,
+        rt: &tokio::runtime::Handle,
+    ) {
+        let watch_tab_id = tab.id.clone();
+        let tracker = tab.write_tracker.clone();
+        let state_for_watch = self.clone();
+        let rt_clone = rt.clone();
+        tab.watcher = None;
+
+        let on_external = Arc::new(move |diff: DiffCard, git_status: GitStatusView| {
+            let st = state_for_watch.clone();
+            let target_tab_id = watch_tab_id.clone();
+            rt_clone.spawn(async move {
+                let (emit_diff, meta) = {
+                    let mut inner = st.inner.lock().await;
+                    let is_active = inner.active_tab_id == target_tab_id;
+                    if let Some(tab) = inner.tab_by_id_mut(&target_tab_id) {
+                        tab.recent_diffs.push(diff.clone());
+                        if tab.recent_diffs.len() > 100 {
+                            tab.recent_diffs.remove(0);
+                        }
+                        tab.git_status = git_status;
+                    }
+                    (is_active, inner.state_meta_event())
+                };
+                if emit_diff {
+                    st.emit_event(RoomEvent::DiffAdded(diff));
+                }
+                st.emit_event(meta);
+            });
+        });
+
+        if let Ok(w) = start_workspace_watcher(canon.to_path_buf(), tracker, on_external) {
+            tab.watcher = Some(w);
+        }
+    }
+
+    async fn ensure_watchers_attached(&self) {
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let mut guard = self.inner.lock().await;
+        let roots: Vec<(String, PathBuf)> = guard
+            .tabs
+            .iter()
+            .filter_map(|t| {
+                t.workspace_root
+                    .as_ref()
+                    .filter(|_| t.watcher.is_none())
+                    .and_then(|p| std::fs::canonicalize(p).ok())
+                    .map(|c| (t.id.clone(), c))
+            })
+            .collect();
+        for (tab_id, canon) in roots {
+            if let Some(tab) = guard.tab_by_id_mut(&tab_id) {
+                self.attach_watcher_for_tab(tab, &canon, &rt);
+            }
         }
     }
 
@@ -405,6 +489,7 @@ impl AppState {
     }
 
     pub async fn get_snapshot(&self) -> SessionSnapshot {
+        self.ensure_watchers_attached().await;
         let mut guard = self.inner.lock().await;
         guard.snapshot()
     }
@@ -523,11 +608,9 @@ impl AppState {
         crate::logger::log_info("workspace", format!("Set workspace to {}", canon.display()));
 
         let rt_handle = tokio::runtime::Handle::try_current().ok();
-        let state_for_watch = self.clone();
 
         let snapshot = {
             let mut guard = self.inner.lock().await;
-            let watch_tab_id = guard.id.clone();
             guard.workspace_root = Some(canon.clone());
             guard.title = TabSession::derive_title_from_root(&canon);
             if let Ok(Some(persisted)) = load_default_session(Some(&canon)) {
@@ -536,34 +619,10 @@ impl AppState {
                 guard.title = TabSession::derive_title_from_root(&canon);
             }
             guard.git_status = inspect_git_status(&canon);
-            let tracker = guard.write_tracker.clone();
-            guard.watcher = None;
-            if let Some(rt) = rt_handle {
-                let on_external = Arc::new(move |diff: DiffCard, git_status: GitStatusView| {
-                    let st = state_for_watch.clone();
-                    let target_tab_id = watch_tab_id.clone();
-                    rt.spawn(async move {
-                        let (emit_diff, meta) = {
-                            let mut inner = st.inner.lock().await;
-                            let is_active = inner.active_tab_id == target_tab_id;
-                            if let Some(tab) = inner.tab_by_id_mut(&target_tab_id) {
-                                tab.recent_diffs.push(diff.clone());
-                                if tab.recent_diffs.len() > 100 {
-                                    tab.recent_diffs.remove(0);
-                                }
-                                tab.git_status = git_status;
-                            }
-                            (is_active, inner.state_meta_event())
-                        };
-                        if emit_diff {
-                            st.emit_event(RoomEvent::DiffAdded(diff));
-                        }
-                        st.emit_event(meta);
-                    });
-                });
-                if let Ok(w) = start_workspace_watcher(canon.clone(), tracker, on_external) {
-                    guard.watcher = Some(w);
-                }
+            if let Some(rt) = rt_handle.as_ref() {
+                self.attach_watcher_for_tab(&mut guard, &canon, rt);
+            } else {
+                guard.watcher = None;
             }
             guard.snapshot()
         };
@@ -607,11 +666,13 @@ impl AppState {
         }
 
         // Handle backend slash commands directly
-        if attachments.is_empty() {
-            if let Some(handled) = self.try_handle_slash_command(author, trimmed).await? {
-                let _ = handled;
-                return Ok(());
-            }
+        if attachments.is_empty()
+            && self
+                .try_handle_slash_command(author, trimmed)
+                .await?
+                .is_some()
+        {
+            return Ok(());
         }
 
         let clean_label = if author_label.trim().is_empty() {
@@ -705,11 +766,12 @@ impl AppState {
 
     async fn prepare_turn(
         &self,
+        target_tab_id: Option<&str>,
         author: PeerRole,
         author_label: String,
         content: String,
         attachments: Vec<String>,
-    ) -> watch::Receiver<bool> {
+    ) -> (String, watch::Receiver<bool>) {
         let prompt_id = format!("msg-{}", Uuid::new_v4());
         let user_msg = ChatMessage {
             id: prompt_id.clone(),
@@ -731,22 +793,31 @@ impl AppState {
         };
 
         let (cancel_tx, cancel_rx) = watch::channel(false);
-        let meta = {
+        let (tab_id, is_active, meta) = {
             let mut guard = self.inner.lock().await;
-            guard.messages.push(user_msg.clone());
-            guard.turn.busy = true;
-            guard.turn.active_prompt_id = Some(prompt_id);
-            guard.turn.active_author = Some(author);
-            guard.turn.retry_available = false;
-            guard.turn.loop_paused_reason = None;
-            guard.last_failed_prompt = Some((author, author_label, content, attachments));
-            guard.cancel_tx = Some(cancel_tx);
-            guard.state_meta_event()
+            let resolved_id = target_tab_id
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| guard.active_tab_id.clone());
+            let is_active = guard.active_tab_id == resolved_id;
+            if let Some(tab) = guard.tab_by_id_mut(&resolved_id) {
+                tab.messages.push(user_msg.clone());
+                tab.turn.busy = true;
+                tab.turn.active_prompt_id = Some(prompt_id);
+                tab.turn.active_author = Some(author);
+                tab.turn.retry_available = false;
+                tab.turn.loop_paused_reason = None;
+                tab.last_failed_prompt = Some((author, author_label, content, attachments));
+                tab.cancel_tx = Some(cancel_tx);
+            }
+            let meta = guard.state_meta_event();
+            (resolved_id, is_active, meta)
         };
 
-        self.emit_event(RoomEvent::MessageUpsert(user_msg));
+        if is_active {
+            self.emit_event(RoomEvent::MessageUpsert(user_msg));
+        }
         self.emit_event(meta);
-        cancel_rx
+        (tab_id, cancel_rx)
     }
 
     async fn start_turn(
@@ -756,21 +827,31 @@ impl AppState {
         content: String,
         attachments: Vec<String>,
     ) {
-        let cancel_rx = self
-            .prepare_turn(author, author_label, content, attachments)
+        let (tab_id, cancel_rx) = self
+            .prepare_turn(None, author, author_label, content, attachments)
             .await;
         let state = self.clone();
+        let loop_tab_id = tab_id.clone();
         let join = tokio::spawn(async move {
             let mut rx = cancel_rx;
-            while let Some(q) = state.run_turn_loop(rx).await {
+            while let Some(q) = state.run_turn_loop(&loop_tab_id, rx).await {
                 rx = state
-                    .prepare_turn(q.author, q.author_label, q.content, q.attachments)
-                    .await;
+                    .prepare_turn(
+                        Some(&loop_tab_id),
+                        q.author,
+                        q.author_label,
+                        q.content,
+                        q.attachments,
+                    )
+                    .await
+                    .1;
             }
         });
 
         let mut guard = self.inner.lock().await;
-        guard.active_abort = Some(join.abort_handle());
+        if let Some(tab) = guard.tab_by_id_mut(&tab_id) {
+            tab.active_abort = Some(join.abort_handle());
+        }
     }
 
     pub async fn stop_generation(&self) -> Result<(), String> {
@@ -843,12 +924,13 @@ impl AppState {
         if cmd.is_empty() {
             return Err("Script command cannot be empty".to_string());
         }
-        let ws_root = {
+        let (tab_id, ws_root) = {
             let guard = self.inner.lock().await;
-            guard
+            let root = guard
                 .workspace_root
                 .clone()
-                .ok_or_else(|| "Workspace root is not set".to_string())?
+                .ok_or_else(|| "Workspace root is not set".to_string())?;
+            (guard.active_tab_id.clone(), root)
         };
 
         let msg_id = format!("script-{}", Uuid::new_v4());
@@ -858,6 +940,7 @@ impl AppState {
         } else {
             name.trim().to_string()
         };
+        crate::logger::log_info("quick_run", format!("Running quick script '{label}' ({cmd})"));
 
         let term_card = TerminalCard {
             id: term_id.clone(),
@@ -886,13 +969,16 @@ impl AppState {
 
         {
             let mut guard = self.inner.lock().await;
-            guard.messages.push(sys_msg.clone());
+            if let Some(tab) = guard.tab_by_id_mut(&tab_id) {
+                tab.messages.push(sys_msg.clone());
+            }
         }
         self.emit_event(RoomEvent::MessageUpsert(sys_msg));
 
         let state = self.clone();
         tokio::spawn(async move {
             let stream_state = state.clone();
+            let stream_tab_id = tab_id.clone();
             let stream_msg_id = msg_id.clone();
             let stream_term_id = term_id.clone();
             let res = run_command_streaming(
@@ -900,42 +986,61 @@ impl AppState {
                 &cmd,
                 Some(term_id.clone()),
                 |chunk, exit_code, status| {
-                    stream_state.emit_event(RoomEvent::TerminalOutput {
+                    let ev = RoomEvent::TerminalOutput {
                         terminal_id: stream_term_id.clone(),
                         message_id: stream_msg_id.clone(),
                         chunk: chunk.to_string(),
                         exit_code,
                         status: status.to_string(),
-                    });
+                    };
+                    let should_emit = stream_state
+                        .inner
+                        .try_lock()
+                        .map(|g| g.active_tab_id == stream_tab_id)
+                        .unwrap_or(true);
+                    if should_emit {
+                        stream_state.emit_event(ev);
+                    }
                 },
             )
             .await;
 
             match res {
                 Ok(completed_term) => {
-                    let updated = {
+                    let (is_active, updated) = {
                         let mut guard = state.inner.lock().await;
-                        guard
-                            .messages
-                            .iter_mut()
-                            .find(|m| m.id == msg_id)
-                            .map(|m| {
-                                if let Some(t) = m.terminals.iter_mut().find(|t| t.id == term_id) {
-                                    *t = completed_term.clone();
-                                } else {
-                                    m.terminals.push(completed_term.clone());
-                                }
-                                m.clone()
-                            })
+                        let is_active = guard.active_tab_id == tab_id;
+                        let updated = guard.tab_by_id_mut(&tab_id).and_then(|tab| {
+                            tab.messages
+                                .iter_mut()
+                                .find(|m| m.id == msg_id)
+                                .map(|m| {
+                                    if let Some(t) =
+                                        m.terminals.iter_mut().find(|t| t.id == term_id)
+                                    {
+                                        *t = completed_term.clone();
+                                    } else {
+                                        m.terminals.push(completed_term.clone());
+                                    }
+                                    m.clone()
+                                })
+                        });
+                        (is_active, updated)
                     };
-                    if let Some(m) = updated {
-                        state.emit_event(RoomEvent::MessageUpsert(m));
+                    if is_active {
+                        if let Some(m) = updated {
+                            state.emit_event(RoomEvent::MessageUpsert(m));
+                        }
                     }
                     state.persist_current().await;
                 }
                 Err(err) => {
                     state
-                        .post_system_message(&format!("Script `{label}` failed: {err}"), "error")
+                        .post_system_message_to_tab(
+                            &tab_id,
+                            &format!("Script `{label}` failed: {err}"),
+                            "error",
+                        )
                         .await;
                 }
             }
@@ -1168,21 +1273,60 @@ impl AppState {
         fetch_preview_proxy(port, &path).await
     }
 
-    async fn run_turn_loop(&self, cancel_rx: watch::Receiver<bool>) -> Option<QueuedPrompt> {
+    async fn run_turn_loop(
+        &self,
+        tab_id: &str,
+        cancel_rx: watch::Receiver<bool>,
+    ) -> Option<QueuedPrompt> {
         // Auto-compact if context exceeds threshold before starting LLM calls
         {
-            let should_compact = {
-                let guard = self.inner.lock().await;
-                guard.context_char_estimate() > AUTO_COMPACT_CHAR_THRESHOLD
+            let snap_opt = {
+                let mut guard = self.inner.lock().await;
+                let is_active = guard.active_tab_id == tab_id;
+                let should_compact = guard
+                    .tab_by_id_mut(tab_id)
+                    .map(|t| t.context_char_estimate() > AUTO_COMPACT_CHAR_THRESHOLD)
+                    .unwrap_or(false);
+                if should_compact {
+                    let compacted = if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                        let ws = tab
+                            .workspace_root
+                            .as_ref()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| "Not set".to_string());
+                        let files: Vec<String> =
+                            tab.recent_diffs.iter().map(|d| d.file_path.clone()).collect();
+                        compact_messages_vec(&mut tab.messages, &ws, &files, COMPACT_KEEP_RECENT)
+                    } else {
+                        false
+                    };
+                    if compacted && is_active {
+                        Some(guard.snapshot())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
             };
-            if should_compact {
-                let _ = self.compact_context().await;
+            if let Some(snap) = snap_opt {
+                self.emit_event(RoomEvent::SystemNotice {
+                    text: "Compacted older conversation context into a structured summary."
+                        .to_string(),
+                    level: "info".to_string(),
+                });
+                self.emit_event(RoomEvent::Snapshot(snap));
             }
         }
 
         let base_msg_len = {
             let guard = self.inner.lock().await;
-            guard.messages.len()
+            guard
+                .tabs
+                .iter()
+                .find(|t| t.id == tab_id)
+                .map(|t| t.messages.len())
+                .unwrap_or(0)
         };
         let mut llm_extra_messages: Vec<serde_json::Value> = Vec::new();
         let mut consecutive_tool_errors = 0usize;
@@ -1196,8 +1340,11 @@ impl AppState {
             }
 
             if steps_taken >= MAX_TOOL_STEPS_PER_TURN {
-                self.pause_with_reason("Reached maximum tool steps (10) for this turn.")
-                    .await;
+                self.pause_with_reason_for_tab(
+                    tab_id,
+                    "Reached maximum tool steps (10) for this turn.",
+                )
+                .await;
                 break;
             }
             steps_taken += 1;
@@ -1205,25 +1352,26 @@ impl AppState {
             let (slot_opt, mode, workspace_root, api_messages) = {
                 let mut guard = self.inner.lock().await;
                 let slot_opt = guard.pool.active_slot();
-                let mode = guard.mode;
-                let ws = guard.workspace_root.clone();
-                let slice_end = base_msg_len.min(guard.messages.len());
-                let mut msgs = build_llm_messages(
-                    &guard.messages[..slice_end],
-                    mode,
-                    ws.as_deref(),
-                );
+                let Some(tab) = guard.tab_by_id_mut(tab_id) else {
+                    break;
+                };
+                let mode = tab.mode;
+                let ws = tab.workspace_root.clone();
+                let slice_end = base_msg_len.min(tab.messages.len());
+                let mut msgs =
+                    build_llm_messages(&tab.messages[..slice_end], mode, ws.as_deref());
                 msgs.extend(llm_extra_messages.iter().cloned());
                 (slot_opt, mode, ws, msgs)
             };
 
             let Some(slot) = slot_opt else {
-                self.post_system_message(
+                self.post_system_message_to_tab(
+                    tab_id,
                     "No active provider slot with an API key is available. Add or enable a Host/Guest key in Providers, then click Retry Last Step.",
                     "warn",
                 )
                 .await;
-                self.pause_with_reason("No active provider slot available.")
+                self.pause_with_reason_for_tab(tab_id, "No active provider slot available.")
                     .await;
                 break;
             };
@@ -1246,14 +1394,21 @@ impl AppState {
                 approval: None,
             };
 
-            {
+            let is_active = {
                 let mut guard = self.inner.lock().await;
-                guard.messages.push(assistant_msg.clone());
+                let active = guard.active_tab_id == tab_id;
+                if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                    tab.messages.push(assistant_msg.clone());
+                }
+                active
+            };
+            if is_active {
+                self.emit_event(RoomEvent::MessageUpsert(assistant_msg));
             }
-            self.emit_event(RoomEvent::MessageUpsert(assistant_msg));
 
             let stream_res = self
                 .stream_chat_completion(
+                    tab_id,
                     &slot.base_url,
                     &slot.api_key,
                     slot.provider_type,
@@ -1266,15 +1421,21 @@ impl AppState {
                 .await;
 
             // Mark streaming finished on this assistant message
-            {
+            let is_active = {
                 let mut guard = self.inner.lock().await;
-                if let Some(m) = guard.messages.iter_mut().find(|m| m.id == assistant_id) {
-                    m.streaming = false;
+                let active = guard.active_tab_id == tab_id;
+                if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                    if let Some(m) = tab.messages.iter_mut().find(|m| m.id == assistant_id) {
+                        m.streaming = false;
+                    }
                 }
+                active
+            };
+            if is_active {
+                self.emit_event(RoomEvent::StreamEnd {
+                    message_id: assistant_id.clone(),
+                });
             }
-            self.emit_event(RoomEvent::StreamEnd {
-                message_id: assistant_id.clone(),
-            });
 
             match stream_res {
                 StreamOutcome::Cancelled => {
@@ -1287,11 +1448,15 @@ impl AppState {
                     // Remove empty failed assistant placeholder
                     {
                         let mut guard = self.inner.lock().await;
-                        if let Some(pos) = guard.messages.iter().position(|m| m.id == assistant_id) {
-                            if guard.messages[pos].content.trim().is_empty()
-                                && guard.messages[pos].tool_calls.is_empty()
+                        if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                            if let Some(pos) =
+                                tab.messages.iter().position(|m| m.id == assistant_id)
                             {
-                                guard.messages.remove(pos);
+                                if tab.messages[pos].content.trim().is_empty()
+                                    && tab.messages[pos].tool_calls.is_empty()
+                                {
+                                    tab.messages.remove(pos);
+                                }
                             }
                         }
                     }
@@ -1324,15 +1489,17 @@ impl AppState {
                             "Slot '{}' hit limit/error ({}). Failing over to '{}' ({}) and continuing seamlessly...",
                             slot.label, reason, next_slot.label, owner_name
                         );
-                        self.post_system_message(&notice, "warn").await;
+                        self.post_system_message_to_tab(tab_id, &notice, "warn")
+                            .await;
                         continue;
                     } else {
                         let notice = format!(
                             "Slot '{}' failed ({}) and no standby slots are available. Add a key or wait for cooldown, then click Retry Last Step.",
                             slot.label, reason
                         );
-                        self.post_system_message(&notice, "error").await;
-                        self.pause_with_reason(&notice).await;
+                        self.post_system_message_to_tab(tab_id, &notice, "error")
+                            .await;
+                        self.pause_with_reason_for_tab(tab_id, &notice).await;
                         break;
                     }
                 }
@@ -1346,26 +1513,37 @@ impl AppState {
                             "llm",
                             format!("Transient stream drop ({err}); retrying step automatically"),
                         );
-                        {
+                        let is_active = {
                             let mut guard = self.inner.lock().await;
-                            if let Some(pos) =
-                                guard.messages.iter().position(|m| m.id == assistant_id)
-                            {
-                                if guard.messages[pos].tool_calls.is_empty() {
-                                    guard.messages.remove(pos);
+                            let active = guard.active_tab_id == tab_id;
+                            if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                                if let Some(pos) =
+                                    tab.messages.iter().position(|m| m.id == assistant_id)
+                                {
+                                    if tab.messages[pos].tool_calls.is_empty() {
+                                        tab.messages.remove(pos);
+                                    }
                                 }
                             }
+                            active
+                        };
+                        if is_active {
+                            self.emit_event(RoomEvent::SystemNotice {
+                                text: "Stream interrupted; retrying step automatically..."
+                                    .to_string(),
+                                level: "warn".to_string(),
+                            });
                         }
-                        self.emit_event(RoomEvent::SystemNotice {
-                            text: "Stream interrupted; retrying step automatically...".to_string(),
-                            level: "warn".to_string(),
-                        });
                         tokio::time::sleep(Duration::from_millis(500)).await;
                         continue;
                     }
-                    self.post_system_message(&format!("Agent error: {err}"), "error")
-                        .await;
-                    self.pause_with_reason(&err).await;
+                    self.post_system_message_to_tab(
+                        tab_id,
+                        &format!("Agent error: {err}"),
+                        "error",
+                    )
+                    .await;
+                    self.pause_with_reason_for_tab(tab_id, &err).await;
                     break;
                 }
                 StreamOutcome::Completed {
@@ -1382,7 +1560,8 @@ impl AppState {
 
                     if tool_calls.is_empty() {
                         if text.trim().is_empty() {
-                            self.post_system_message(
+                            self.post_system_message_to_tab(
+                                tab_id,
                                 "Provider returned an empty response. Check model name or retry.",
                                 "warn",
                             )
@@ -1417,15 +1596,20 @@ impl AppState {
 
                     let Some(ws_root) = workspace_root else {
                         let err_msg = "Workspace root is not set. Host must select a workspace folder first.".to_string();
-                        self.post_system_message(&err_msg, "warn").await;
-                        self.pause_with_reason(&err_msg).await;
+                        self.post_system_message_to_tab(tab_id, &err_msg, "warn").await;
+                        self.pause_with_reason_for_tab(tab_id, &err_msg).await;
                         break;
                     };
 
                     let mut any_edits_in_step = false;
                     let write_tracker = {
                         let guard = self.inner.lock().await;
-                        guard.write_tracker.clone()
+                        guard
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == tab_id)
+                            .map(|t| t.write_tracker.clone())
+                            .unwrap_or_else(new_agent_write_tracker)
                     };
 
                     for tc in tool_calls {
@@ -1444,6 +1628,7 @@ impl AppState {
                                     consecutive_tool_errors += 1;
                                     let err_txt = format!("Invalid JSON arguments for '{}': {e}", tc.name);
                                     self.attach_tool_card(
+                                        tab_id,
                                         &assistant_id,
                                         ToolCallCard {
                                             id: tc.id.clone(),
@@ -1470,6 +1655,7 @@ impl AppState {
                             Err(e) => {
                                 consecutive_tool_errors += 1;
                                 self.attach_tool_card(
+                                    tab_id,
                                     &assistant_id,
                                     ToolCallCard {
                                         id: tc.id.clone(),
@@ -1500,6 +1686,7 @@ impl AppState {
                         {
                             let approved = self
                                 .await_host_approval(
+                                    tab_id,
                                     &assistant_id,
                                     kind,
                                     title,
@@ -1510,6 +1697,7 @@ impl AppState {
                             if !approved {
                                 let denied = "Action denied by Host.".to_string();
                                 self.attach_tool_card(
+                                    tab_id,
                                     &assistant_id,
                                     ToolCallCard {
                                         id: tc.id.clone(),
@@ -1552,18 +1740,27 @@ impl AppState {
                                 status: "running".to_string(),
                                 is_git_destructive: is_destructive_git_command(&cmd_str),
                             };
-                            {
+                            let (is_active, msg_opt) = {
                                 let mut guard = self.inner.lock().await;
-                                if let Some(m) =
-                                    guard.messages.iter_mut().find(|m| m.id == assistant_id)
-                                {
-                                    m.terminals.push(placeholder);
-                                    let cloned = m.clone();
-                                    drop(guard);
+                                let active = guard.active_tab_id == tab_id;
+                                let msg = guard.tab_by_id_mut(tab_id).and_then(|tab| {
+                                    tab.messages
+                                        .iter_mut()
+                                        .find(|m| m.id == assistant_id)
+                                        .map(|m| {
+                                            m.terminals.push(placeholder);
+                                            m.clone()
+                                        })
+                                });
+                                (active, msg)
+                            };
+                            if is_active {
+                                if let Some(cloned) = msg_opt {
                                     self.emit_event(RoomEvent::MessageUpsert(cloned));
                                 }
                             }
                             let stream_state = self.clone();
+                            let stream_tab_id = tab_id.to_string();
                             let stream_msg_id = assistant_id.clone();
                             let stream_term_id = term_id.clone();
                             run_command_streaming(
@@ -1571,13 +1768,21 @@ impl AppState {
                                 &cmd_str,
                                 Some(term_id.clone()),
                                 |chunk, exit_code, status| {
-                                    stream_state.emit_event(RoomEvent::TerminalOutput {
+                                    let ev = RoomEvent::TerminalOutput {
                                         terminal_id: stream_term_id.clone(),
                                         message_id: stream_msg_id.clone(),
                                         chunk: chunk.to_string(),
                                         exit_code,
                                         status: status.to_string(),
-                                    });
+                                    };
+                                    if let Ok(guard) = stream_state.inner.try_lock() {
+                                        if guard.active_tab_id == stream_tab_id {
+                                            drop(guard);
+                                            stream_state.emit_event(ev);
+                                        }
+                                    } else {
+                                        stream_state.emit_event(ev);
+                                    }
                                 },
                             )
                             .await
@@ -1614,6 +1819,7 @@ impl AppState {
                                 }
                                 let preview: String = out.content.chars().take(300).collect();
                                 self.attach_tool_card(
+                                    tab_id,
                                     &assistant_id,
                                     ToolCallCard {
                                         id: tc.id.clone(),
@@ -1627,28 +1833,35 @@ impl AppState {
                                 .await;
 
                                 if let Some(diff) = out.diff {
-                                    let meta = {
+                                    let (is_active, meta) = {
                                         let mut guard = self.inner.lock().await;
-                                        guard.recent_diffs.push(diff.clone());
-                                        if guard.recent_diffs.len() > 100 {
-                                            guard.recent_diffs.remove(0);
+                                        let active = guard.active_tab_id == tab_id;
+                                        if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                                            tab.recent_diffs.push(diff.clone());
+                                            if tab.recent_diffs.len() > 100 {
+                                                tab.recent_diffs.remove(0);
+                                            }
+                                            if let Some(m) =
+                                                tab.messages.iter_mut().find(|m| m.id == assistant_id)
+                                            {
+                                                m.diffs.push(diff.clone());
+                                            }
+                                            tab.git_status = inspect_git_status(&ws_root);
                                         }
-                                        if let Some(m) =
-                                            guard.messages.iter_mut().find(|m| m.id == assistant_id)
-                                        {
-                                            m.diffs.push(diff.clone());
-                                        }
-                                        guard.git_status = inspect_git_status(&ws_root);
-                                        guard.state_meta_event()
+                                        (active, guard.state_meta_event())
                                     };
-                                    self.emit_event(RoomEvent::DiffAdded(diff));
+                                    if is_active {
+                                        self.emit_event(RoomEvent::DiffAdded(diff));
+                                    }
                                     self.emit_event(meta);
                                 }
 
                                 if let Some(cp) = out.checkpoint {
                                     let meta = {
                                         let mut guard = self.inner.lock().await;
-                                        guard.checkpoints.push(cp);
+                                        if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                                            tab.checkpoints.push(cp);
+                                        }
                                         guard.state_meta_event()
                                     };
                                     self.emit_event(meta);
@@ -1667,28 +1880,33 @@ impl AppState {
                                     } else {
                                         None
                                     };
-                                    let msg_copy = {
+                                    let (is_active, msg_copy) = {
                                         let mut guard = self.inner.lock().await;
-                                        if let Some(m) =
-                                            guard.messages.iter_mut().find(|m| m.id == assistant_id)
-                                        {
-                                            if let Some(existing) =
-                                                m.terminals.iter_mut().find(|t| t.id == term.id)
-                                            {
-                                                *existing = term;
-                                            } else {
-                                                m.terminals.push(term);
-                                            }
-                                            Some(m.clone())
-                                        } else {
-                                            None
-                                        }
+                                        let active = guard.active_tab_id == tab_id;
+                                        let msg = guard.tab_by_id_mut(tab_id).and_then(|tab| {
+                                            tab.messages
+                                                .iter_mut()
+                                                .find(|m| m.id == assistant_id)
+                                                .map(|m| {
+                                                    if let Some(existing) =
+                                                        m.terminals.iter_mut().find(|t| t.id == term.id)
+                                                    {
+                                                        *existing = term;
+                                                    } else {
+                                                        m.terminals.push(term);
+                                                    }
+                                                    m.clone()
+                                                })
+                                        });
+                                        (active, msg)
                                     };
-                                    if let Some(m) = msg_copy {
-                                        self.emit_event(RoomEvent::MessageUpsert(m));
-                                    }
-                                    if let Some(ev) = term_ev {
-                                        self.emit_event(ev);
+                                    if is_active {
+                                        if let Some(m) = msg_copy {
+                                            self.emit_event(RoomEvent::MessageUpsert(m));
+                                        }
+                                        if let Some(ev) = term_ev {
+                                            self.emit_event(ev);
+                                        }
                                     }
                                 }
 
@@ -1703,6 +1921,7 @@ impl AppState {
                             Err(err) => {
                                 consecutive_tool_errors += 1;
                                 self.attach_tool_card(
+                                    tab_id,
                                     &assistant_id,
                                     ToolCallCard {
                                         id: tc.id.clone(),
@@ -1723,7 +1942,8 @@ impl AppState {
                         }
 
                         if consecutive_tool_errors >= MAX_CONSECUTIVE_TOOL_ERRORS {
-                            self.pause_with_reason(
+                            self.pause_with_reason_for_tab(
+                                tab_id,
                                 "Loop guard triggered after 3 consecutive tool errors.",
                             )
                             .await;
@@ -1738,7 +1958,11 @@ impl AppState {
                     if mode == AgentMode::Build && any_edits_in_step && !*cancel_rx.borrow() {
                         let verify_cmd_opt = {
                             let guard = self.inner.lock().await;
-                            guard.preview.auto_verify_cmd.clone()
+                            guard
+                                .tabs
+                                .iter()
+                                .find(|t| t.id == tab_id)
+                                .and_then(|t| t.preview.auto_verify_cmd.clone())
                         };
                         if let Some(verify_cmd) = verify_cmd_opt {
                             match run_auto_verify(&ws_root, &verify_cmd).await {
@@ -1751,32 +1975,40 @@ impl AppState {
                                         exit_code: term.exit_code,
                                         status: term.status.clone(),
                                     };
-                                    let msg_copy = {
+                                    let (is_active, msg_copy) = {
                                         let mut guard = self.inner.lock().await;
-                                        if let Some(m) =
-                                            guard.messages.iter_mut().find(|m| m.id == assistant_id)
-                                        {
-                                            m.terminals.push(term);
-                                            Some(m.clone())
-                                        } else {
-                                            None
-                                        }
+                                        let active = guard.active_tab_id == tab_id;
+                                        let msg = guard.tab_by_id_mut(tab_id).and_then(|tab| {
+                                            tab.messages
+                                                .iter_mut()
+                                                .find(|m| m.id == assistant_id)
+                                                .map(|m| {
+                                                    m.terminals.push(term);
+                                                    m.clone()
+                                                })
+                                        });
+                                        (active, msg)
                                     };
-                                    if let Some(m) = msg_copy {
-                                        self.emit_event(RoomEvent::MessageUpsert(m));
+                                    if is_active {
+                                        if let Some(m) = msg_copy {
+                                            self.emit_event(RoomEvent::MessageUpsert(m));
+                                        }
+                                        self.emit_event(term_ev);
                                     }
-                                    self.emit_event(term_ev);
 
                                     if outcome.passed {
-                                        self.emit_event(RoomEvent::SystemNotice {
-                                            text: format!("Auto-verify passed: {verify_cmd}"),
-                                            level: "info".to_string(),
-                                        });
+                                        if is_active {
+                                            self.emit_event(RoomEvent::SystemNotice {
+                                                text: format!("Auto-verify passed: {verify_cmd}"),
+                                                level: "info".to_string(),
+                                            });
+                                        }
                                     } else {
                                         current_change_source = ChangeSource::AutoVerifyFix;
                                         let truncated: String =
                                             outcome.output.chars().take(6_000).collect();
-                                        self.post_system_message(
+                                        self.post_system_message_to_tab(
+                                            tab_id,
                                             &format!(
                                                 "Auto-verify `{verify_cmd}` failed (exit {:?}). Asking agent to fix...",
                                                 outcome.exit_code
@@ -1794,10 +2026,14 @@ impl AppState {
                                     }
                                 }
                                 Err(err) => {
-                                    self.emit_event(RoomEvent::SystemNotice {
-                                        text: format!("Auto-verify failed to launch: {err}"),
-                                        level: "warn".to_string(),
-                                    });
+                                    let is_active =
+                                        self.inner.lock().await.active_tab_id == tab_id;
+                                    if is_active {
+                                        self.emit_event(RoomEvent::SystemNotice {
+                                            text: format!("Auto-verify failed to launch: {err}"),
+                                            level: "warn".to_string(),
+                                        });
+                                    }
                                 }
                             }
                         }
@@ -1806,19 +2042,22 @@ impl AppState {
             }
         }
 
-        // Turn cleanup & drain next queued prompt if not paused/cancelled
+        // Turn cleanup & drain next queued prompt while keeping turn.busy = true
         let next_queued = {
             let mut guard = self.inner.lock().await;
-            guard.turn.busy = false;
-            guard.turn.active_prompt_id = None;
-            guard.turn.active_author = None;
-            guard.active_abort = None;
-            guard.cancel_tx = None;
-            let next = if !*cancel_rx.borrow() && guard.turn.loop_paused_reason.is_none() {
-                if guard.queue.is_empty() {
-                    None
+            let next = if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                tab.turn.active_prompt_id = None;
+                tab.turn.active_author = None;
+                tab.active_abort = None;
+                tab.cancel_tx = None;
+                if !*cancel_rx.borrow()
+                    && tab.turn.loop_paused_reason.is_none()
+                    && !tab.queue.is_empty()
+                {
+                    Some(tab.queue.remove(0))
                 } else {
-                    Some(guard.queue.remove(0))
+                    tab.turn.busy = false;
+                    None
                 }
             } else {
                 None
@@ -1835,6 +2074,7 @@ impl AppState {
 
     async fn await_host_approval(
         &self,
+        tab_id: &str,
         message_id: &str,
         kind: String,
         title: String,
@@ -1843,67 +2083,96 @@ impl AppState {
     ) -> bool {
         let approval_id = format!("appr-{}", Uuid::new_v4());
         let (tx, rx) = oneshot::channel();
-        let req = {
+        let (is_active, req) = {
             let mut guard = self.inner.lock().await;
-            let requested_by = guard.turn.active_author.unwrap_or(PeerRole::Host);
-            let req = ApprovalRequest {
-                id: approval_id.clone(),
-                kind,
-                title,
-                detail,
-                command_or_path,
-                requested_by,
-                resolved: None,
+            let active = guard.active_tab_id == tab_id;
+            let req = if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                let requested_by = tab.turn.active_author.unwrap_or(PeerRole::Host);
+                let req = ApprovalRequest {
+                    id: approval_id.clone(),
+                    kind,
+                    title,
+                    detail,
+                    command_or_path,
+                    requested_by,
+                    resolved: None,
+                };
+                tab.pending_approvals.insert(approval_id.clone(), tx);
+                if let Some(m) = tab.messages.iter_mut().find(|m| m.id == message_id) {
+                    m.approval = Some(req.clone());
+                }
+                req
+            } else {
+                ApprovalRequest {
+                    id: approval_id.clone(),
+                    kind,
+                    title,
+                    detail,
+                    command_or_path,
+                    requested_by: PeerRole::Host,
+                    resolved: None,
+                }
             };
-            guard.pending_approvals.insert(approval_id.clone(), tx);
-            if let Some(m) = guard.messages.iter_mut().find(|m| m.id == message_id) {
-                m.approval = Some(req.clone());
-            }
-            req
+            (active, req)
         };
 
-        self.emit_event(RoomEvent::ApprovalUpdated {
-            message_id: message_id.to_string(),
-            approval: req.clone(),
-        });
+        if is_active {
+            self.emit_event(RoomEvent::ApprovalUpdated {
+                message_id: message_id.to_string(),
+                approval: req.clone(),
+            });
+        }
 
         let approved = rx.await.unwrap_or(false);
 
-        {
+        let is_active = {
             let mut guard = self.inner.lock().await;
-            if let Some(m) = guard.messages.iter_mut().find(|m| m.id == message_id) {
-                if let Some(ap) = &mut m.approval {
-                    ap.resolved = Some(approved);
+            let active = guard.active_tab_id == tab_id;
+            if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                if let Some(m) = tab.messages.iter_mut().find(|m| m.id == message_id) {
+                    if let Some(ap) = &mut m.approval {
+                        ap.resolved = Some(approved);
+                    }
                 }
             }
-        }
+            active
+        };
 
-        let mut resolved_req = req;
-        resolved_req.resolved = Some(approved);
-        self.emit_event(RoomEvent::ApprovalUpdated {
-            message_id: message_id.to_string(),
-            approval: resolved_req,
-        });
+        if is_active {
+            let mut resolved_req = req;
+            resolved_req.resolved = Some(approved);
+            self.emit_event(RoomEvent::ApprovalUpdated {
+                message_id: message_id.to_string(),
+                approval: resolved_req,
+            });
+        }
 
         approved
     }
 
-    async fn attach_tool_card(&self, message_id: &str, card: ToolCallCard) {
-        let updated = {
+    async fn attach_tool_card(&self, tab_id: &str, message_id: &str, card: ToolCallCard) {
+        let (is_active, updated) = {
             let mut guard = self.inner.lock().await;
-            if let Some(m) = guard.messages.iter_mut().find(|m| m.id == message_id) {
-                m.tool_calls.push(card);
-                Some(m.clone())
-            } else {
-                None
-            }
+            let active = guard.active_tab_id == tab_id;
+            let msg = guard.tab_by_id_mut(tab_id).and_then(|tab| {
+                tab.messages
+                    .iter_mut()
+                    .find(|m| m.id == message_id)
+                    .map(|m| {
+                        m.tool_calls.push(card);
+                        m.clone()
+                    })
+            });
+            (active, msg)
         };
-        if let Some(msg) = updated {
-            self.emit_event(RoomEvent::MessageUpsert(msg));
+        if is_active {
+            if let Some(msg) = updated {
+                self.emit_event(RoomEvent::MessageUpsert(msg));
+            }
         }
     }
 
-    async fn post_system_message(&self, text: &str, level: &str) {
+    async fn post_system_message_to_tab(&self, tab_id: &str, text: &str, level: &str) {
         match level {
             "error" => crate::logger::log_error("agent", text),
             "warn" => crate::logger::log_warn("agent", text),
@@ -1924,22 +2193,30 @@ impl AppState {
             terminals: Vec::new(),
             approval: None,
         };
-        {
+        let is_active = {
             let mut guard = self.inner.lock().await;
-            guard.messages.push(msg.clone());
+            let active = guard.active_tab_id == tab_id;
+            if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                tab.messages.push(msg.clone());
+            }
+            active
+        };
+        if is_active {
+            self.emit_event(RoomEvent::MessageUpsert(msg));
+            self.emit_event(RoomEvent::SystemNotice {
+                text: text.to_string(),
+                level: level.to_string(),
+            });
         }
-        self.emit_event(RoomEvent::MessageUpsert(msg));
-        self.emit_event(RoomEvent::SystemNotice {
-            text: text.to_string(),
-            level: level.to_string(),
-        });
     }
 
-    async fn pause_with_reason(&self, reason: &str) {
+    async fn pause_with_reason_for_tab(&self, tab_id: &str, reason: &str) {
         let meta = {
             let mut guard = self.inner.lock().await;
-            guard.turn.retry_available = guard.last_failed_prompt.is_some();
-            guard.turn.loop_paused_reason = Some(reason.to_string());
+            if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                tab.turn.retry_available = tab.last_failed_prompt.is_some();
+                tab.turn.loop_paused_reason = Some(reason.to_string());
+            }
             guard.state_meta_event()
         };
         self.emit_event(meta);
@@ -1948,6 +2225,7 @@ impl AppState {
     #[allow(clippy::too_many_arguments)]
     async fn stream_chat_completion(
         &self,
+        tab_id: &str,
         base_url: &str,
         api_key: &str,
         provider_type: crate::types::ProviderType,
@@ -1978,7 +2256,12 @@ impl AppState {
         let resp = match tokio::time::timeout(std::time::Duration::from_secs(60), req.send()).await
         {
             Ok(Ok(r)) => r,
-            Ok(Err(e)) => return StreamOutcome::FatalError(format!("Request failed: {e}")),
+            Ok(Err(e)) => {
+                return StreamOutcome::FatalError(format!(
+                    "Request failed: {}",
+                    scrub_secret(&e.to_string(), api_key)
+                ))
+            }
             Err(_) => {
                 return StreamOutcome::FatalError(
                     "Provider request timed out after 60s.".to_string(),
@@ -1989,9 +2272,10 @@ impl AppState {
         let status = resp.status().as_u16();
         if !resp.status().is_success() {
             let err_body = resp.text().await.unwrap_or_default();
-            let snippet: String = err_body.chars().take(240).collect();
+            let clean_body = scrub_secret(&err_body, api_key);
+            let snippet: String = clean_body.chars().take(240).collect();
             if matches!(status, 401 | 402 | 403 | 429)
-                || err_body.to_ascii_lowercase().contains("rate limit")
+                || clean_body.to_ascii_lowercase().contains("rate limit")
             {
                 return StreamOutcome::FailoverError {
                     status_code: status,
@@ -2024,7 +2308,12 @@ impl AppState {
             }
             let bytes = match chunk_res {
                 Ok(b) => b,
-                Err(e) => return StreamOutcome::FatalError(format!("Stream read error: {e}")),
+                Err(e) => {
+                    return StreamOutcome::FatalError(format!(
+                        "Stream read error: {}",
+                        scrub_secret(&e.to_string(), api_key)
+                    ))
+                }
             };
             buffer.push_str(&String::from_utf8_lossy(&bytes));
 
@@ -2059,11 +2348,11 @@ impl AppState {
                     .or_else(|| val.as_array().and_then(|arr| arr.first()).and_then(|item| item.get("error")));
                 if let Some(err_obj) = err_obj_opt {
                     let code = err_obj.get("code").and_then(|v| v.as_u64()).unwrap_or(429) as u16;
-                    let msg = err_obj
+                    let raw_msg = err_obj
                         .get("message")
                         .and_then(|v| v.as_str())
-                        .unwrap_or("Provider stream error")
-                        .to_string();
+                        .unwrap_or("Provider stream error");
+                    let msg = scrub_secret(raw_msg, api_key);
                     if matches!(code, 401 | 402 | 403 | 429)
                         || msg.to_ascii_lowercase().contains("rate limit")
                     {
@@ -2093,18 +2382,24 @@ impl AppState {
                 if let Some(text_piece) = delta.get("content").and_then(|v| v.as_str()) {
                     if !text_piece.is_empty() {
                         full_text.push_str(text_piece);
-                        {
+                        let is_active = {
                             let mut guard = self.inner.lock().await;
-                            if let Some(m) =
-                                guard.messages.iter_mut().find(|m| m.id == assistant_id)
-                            {
-                                m.content.push_str(text_piece);
+                            let active = guard.active_tab_id == tab_id;
+                            if let Some(tab) = guard.tab_by_id_mut(tab_id) {
+                                if let Some(m) =
+                                    tab.messages.iter_mut().find(|m| m.id == assistant_id)
+                                {
+                                    m.content.push_str(text_piece);
+                                }
                             }
+                            active
+                        };
+                        if is_active {
+                            self.emit_event(RoomEvent::StreamDelta {
+                                message_id: assistant_id.to_string(),
+                                delta: text_piece.to_string(),
+                            });
                         }
-                        self.emit_event(RoomEvent::StreamDelta {
-                            message_id: assistant_id.to_string(),
-                            delta: text_piece.to_string(),
-                        });
                     }
                 }
 

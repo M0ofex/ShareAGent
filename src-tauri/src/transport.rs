@@ -121,7 +121,7 @@ async fn handle_ws_connection(
     // Immediately sync full session snapshot on connect/reconnect
     let initial = RoomEvent::Snapshot(state.get_snapshot().await);
     if let Ok(json) = serde_json::to_string(&initial) {
-        if ws_sender.send(Message::Text(json.into())).await.is_err() {
+        if ws_sender.send(Message::Text(json)).await.is_err() {
             state.remove_connected_peer(&peer_id).await;
             return;
         }
@@ -138,7 +138,7 @@ async fn handle_ws_connection(
                 match ev_res {
                     Ok(ev) => {
                         if let Ok(json) = serde_json::to_string(&ev) {
-                            if ws_sender.send(Message::Text(json.into())).await.is_err() {
+                            if ws_sender.send(Message::Text(json)).await.is_err() {
                                 break;
                             }
                         }
@@ -146,7 +146,7 @@ async fn handle_ws_connection(
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         let resync = RoomEvent::Snapshot(state.get_snapshot().await);
                         if let Ok(json) = serde_json::to_string(&resync) {
-                            let _ = ws_sender.send(Message::Text(json.into())).await;
+                            let _ = ws_sender.send(Message::Text(json)).await;
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
@@ -166,7 +166,7 @@ async fn handle_ws_connection(
                                 match dispatch_client_action(&state, action).await {
                                     Ok(Some(reply)) => {
                                         if let Ok(json) = serde_json::to_string(&reply) {
-                                            if ws_sender.send(Message::Text(json.into())).await.is_err() {
+                                            if ws_sender.send(Message::Text(json)).await.is_err() {
                                                 break;
                                             }
                                         }
@@ -178,7 +178,7 @@ async fn handle_ws_connection(
                                             level: "error".to_string(),
                                         };
                                         if let Ok(json) = serde_json::to_string(&notice) {
-                                            let _ = ws_sender.send(Message::Text(json.into())).await;
+                                            let _ = ws_sender.send(Message::Text(json)).await;
                                         }
                                     }
                                 }
@@ -189,7 +189,7 @@ async fn handle_ws_connection(
                                     level: "error".to_string(),
                                 };
                                 if let Ok(json) = serde_json::to_string(&notice) {
-                                    let _ = ws_sender.send(Message::Text(json.into())).await;
+                                    let _ = ws_sender.send(Message::Text(json)).await;
                                 }
                             }
                         }

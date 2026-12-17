@@ -287,38 +287,47 @@ export function ChatTimeline(props: ChatTimelineProps) {
                 <Show
                   when={msg.author !== "system"}
                   fallback={
-                    /* System Notice Banner (429 Failover Handoff, Auto-Compaction, Loop-Guard, Peer Join/Reconnect) */
+                    /* System Notice Banner (429 Failover Handoff, Auto-Compaction, Loop-Guard, Peer Join/Reconnect, Quick Run) */
                     <div
                       role="status"
-                      class={`flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-xs ${
+                      class={`rounded-md border px-3.5 py-2.5 text-xs ${
                         isFailoverOrWarningNotice(msg.content)
                           ? "border-amber-500/40 bg-amber-950/30 text-amber-100"
                           : "border-cyan-500/35 bg-cyan-950/25 text-cyan-100"
                       }`}
                     >
-                      <Show
-                        when={isFailoverOrWarningNotice(msg.content)}
-                        fallback={
-                          <Info
-                            class="mt-0.5 h-4 w-4 shrink-0 text-cyan-400"
+                      <div class="flex items-start gap-2.5">
+                        <Show
+                          when={isFailoverOrWarningNotice(msg.content)}
+                          fallback={
+                            <Info
+                              class="mt-0.5 h-4 w-4 shrink-0 text-cyan-400"
+                              aria-hidden="true"
+                            />
+                          }
+                        >
+                          <Zap
+                            class="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
                             aria-hidden="true"
                           />
-                        }
-                      >
-                        <Zap
-                          class="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
-                          aria-hidden="true"
-                        />
-                      </Show>
-                      <div class="min-w-0 flex-1 leading-relaxed whitespace-pre-wrap break-words">
-                        <span class="mr-1.5 font-semibold">
-                          {msg.author_label || "System"}:
+                        </Show>
+                        <div class="min-w-0 flex-1 leading-relaxed whitespace-pre-wrap break-words">
+                          <span class="mr-1.5 font-semibold">
+                            {msg.author_label || "System"}:
+                          </span>
+                          <span>{msg.content}</span>
+                        </div>
+                        <span class="shrink-0 font-mono text-[10px] opacity-70">
+                          {formatTime(msg.timestamp)}
                         </span>
-                        <span>{msg.content}</span>
                       </div>
-                      <span class="shrink-0 font-mono text-[10px] opacity-70">
-                        {formatTime(msg.timestamp)}
-                      </span>
+                      <Show when={msg.terminals.length > 0}>
+                        <div class="mt-2 space-y-2">
+                          <For each={msg.terminals}>
+                            {(term) => <TerminalStreamInlineCard terminal={term} />}
+                          </For>
+                        </div>
+                      </Show>
                     </div>
                   }
                 >

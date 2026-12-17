@@ -55,11 +55,10 @@ impl ProviderPool {
 
     pub fn recover_expired_cooldowns(&mut self, now_ms: u64) {
         for slot in &mut self.slots {
-            if slot.status == SlotStatus::RateLimited {
-                if slot.cooldown_until.unwrap_or(0) <= now_ms {
-                    slot.status = SlotStatus::Standby;
-                    slot.cooldown_until = None;
-                }
+            if slot.status == SlotStatus::RateLimited && slot.cooldown_until.unwrap_or(0) <= now_ms
+            {
+                slot.status = SlotStatus::Standby;
+                slot.cooldown_until = None;
             }
         }
         self.normalize_active_slot(now_ms);
@@ -351,7 +350,7 @@ impl ProviderPool {
     }
 }
 
-fn scrub_secret(text: &str, secret: &str) -> String {
+pub(crate) fn scrub_secret(text: &str, secret: &str) -> String {
     let trimmed = secret.trim();
     if trimmed.is_empty() {
         return text.to_string();
