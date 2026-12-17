@@ -544,6 +544,20 @@ export class PeerRoomHostTransport extends BaseRoomTransport {
       if (!this.connections.has(conn)) {
         this.connections.add(conn);
       }
+      if (
+        raw &&
+        typeof raw === "object" &&
+        (raw as { type?: string }).type === "__sa_ping"
+      ) {
+        if (conn.open) {
+          try {
+            conn.send({ type: "__sa_pong" });
+          } catch {
+            // Ignore pong send failures
+          }
+        }
+        return;
+      }
       const action = parseJsonPayload<ClientAction>(raw);
       if (!action || typeof action.type !== "string") {
         return;
@@ -699,6 +713,8 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
   private everConnected = false;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+  private lastPongAt = 0;
 
   constructor(rawCode: string, guestName = "Guest") {
     super();
@@ -733,6 +749,7 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
   async disconnect(): Promise<void> {
     this.manualClose = true;
     this.clearReconnectTimer();
+    this.clearKeepalive();
     this.teardownActivePeer();
     this.emitStatus("disconnected");
   }
@@ -769,6 +786,8 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
       conn.on("open", () => {
         this.everConnected = true;
         this.reconnectAttempt = 0;
+        this.lastPongAt = Date.now();
+        this.startKeepalive(conn);
         logTransport("info", "p2p-guest", `Connected to room ${this.roomCode}`);
         this.emitStatus("connected", this.roomCode);
         conn.send({ type: "request_snapshot" } satisfies ClientAction);
@@ -776,6 +795,14 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
       });
 
       conn.on("data", (raw) => {
+        this.lastPongAt = Date.now();
+        if (
+          raw &&
+          typeof raw === "object" &&
+          (raw as { type?: string }).type === "__sa_pong"
+        ) {
+          return;
+        }
         const event = parseJsonPayload<RoomEvent>(raw);
         if (event && typeof event.type === "string") {
           if (event.type === "snapshot") {
@@ -867,21 +894,23 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
   }
 
   private teardownActivePeer(): void {
-    if (this.conn) {
+    const prevConn = this.conn;
+    this.conn = null;
+    if (prevConn) {
       try {
-        this.conn.close();
+        prevConn.close();
       } catch {
         // Ignore close errors.
       }
-      this.conn = null;
     }
-    if (this.peer) {
+    const prevPeer = this.peer;
+    this.peer = null;
+    if (prevPeer) {
       try {
-        this.peer.destroy();
+        prevPeer.destroy();
       } catch {
         // Ignore destroy errors.
       }
-      this.peer = null;
     }
   }
 
@@ -890,5 +919,40 @@ export class PeerRoomGuestTransport extends BaseRoomTransport {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+  }
+
+  private clearKeepalive(): void {
+    if (this.keepaliveTimer !== null) {
+      clearInterval(this.keepaliveTimer);
+      this.keepaliveTimer = null;
+    }
+  }
+
+  private startKeepalive(conn: DataConnection): void {
+    this.clearKeepalive();
+    this.keepaliveTimer = setInterval(() => {
+      if (this.manualClose || this.conn !== conn) {
+        this.clearKeepalive();
+        return;
+      }
+      if (Date.now() - this.lastPongAt > 12_000) {
+        logTransport(
+          "warn",
+          "p2p-guest",
+          "Channel timed out waiting for Host pong; reconnecting...",
+        );
+        this.clearKeepalive();
+        this.scheduleReconnect();
+        return;
+      }
+      if (conn.open) {
+        try {
+          conn.send({ type: "__sa_ping" });
+        } catch {
+          this.clearKeepalive();
+          this.scheduleReconnect();
+        }
+      }
+    }, 5_000);
   }
 }

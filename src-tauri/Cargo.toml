@@ -1,6 +1,6 @@
 [package]
 name = "shareagent"
-version = "0.1.2"
+version = "0.1.3"
 description = "Collaborative AI coding room"
 authors = ["ShareAGent"]
 edition = "2021"

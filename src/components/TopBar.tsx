@@ -159,6 +159,13 @@ export function TopBar(props: TopBarProps) {
         {/* Left: Brand, Role, Workspace & Git Pill */}
         <div class="flex min-w-0 flex-wrap items-center gap-2">
           <div class="flex items-center gap-2 pr-1">
+            <img
+              src="/logo.png"
+              alt=""
+              width="20"
+              height="20"
+              class="h-5 w-5 rounded"
+            />
             <h1 class="text-sm font-semibold tracking-tight text-zinc-100 m-0">
               ShareAGent
             </h1>
