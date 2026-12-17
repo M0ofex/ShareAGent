@@ -1,75 +1,166 @@
+<div align="center">
+
 # ShareAGent
 
-**Collaborative AI coding room** — pair-program with teammates and AI agents in a shared desktop workspace powered by Tauri v2, Rust, and SolidJS.
+**Collaborative AI Coding Room**
 
-![Version](https://img.shields.io/badge/version-0.1.5-blue)
-![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)
-![SolidJS](https://img.shields.io/badge/SolidJS-1.9-2C4F7C?logo=solid&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)
+Pair-program with teammates and AI agents inside a shared desktop workspace — complete with pooled API keys, live diffs, approval gates, and checkpoint rollbacks.
+
+<p>
+  <img src="https://img.shields.io/badge/version-0.1.5-2563EB?style=for-the-badge" alt="Version 0.1.5" />
+  <img src="https://img.shields.io/badge/Tauri-v2-24C8D8?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri v2" />
+  <img src="https://img.shields.io/badge/SolidJS-1.9-2C4F7C?style=for-the-badge&logo=solid&logoColor=white" alt="SolidJS" />
+  <img src="https://img.shields.io/badge/Rust-2021-EA580C?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+</p>
+
+[Features](#features) · [Architecture](#architecture) · [Slash Commands](#slash-commands) · [Getting Started](#getting-started) · [Project Structure](#project-structure)
+
+</div>
 
 ---
 
-## Overview
-
-**ShareAGent** lets a **Host** open a local project workspace and invite a **Guest** into a synchronized AI coding room. Both participants can collaborate in real time, contribute API key slots to a shared provider pool, review unified diffs and terminal outputs inline, approve sensitive actions, and roll back workspace changes via checkpoints.
+> **ShareAGent** turns solo AI coding into a multiplayer session. A **Host** opens a local workspace and invites a **Guest** over LAN or P2P WebRTC. Both share a synchronized timeline, contribute API key slots to a resilient pool, review unified diffs & terminal runs inline, and keep changes safe with checkpoints.
 
 ---
 
-## Key Features
+## Features
 
-### Real-Time Collaborative Rooms
-- **Multiple Transport Modes**:
-  - **Local Host**: Solo desktop session running directly on the host machine.
-  - **WebSocket Room (LAN / Local Network)**: Built-in Rust WebSocket hub (`tokio-tungstenite`, default port `4173`) for low-latency local network collaboration.
-  - **P2P Room (WebRTC)**: Peer-to-peer rooms via `PeerJS` using shareable `SA-XXXXXX` room codes with automatic reconnection backoff.
-- **Role-Based Controls**: Clear separation between **Host** (workspace owner, checkpoint rollback, server/preview control) and **Guest** (prompting, mode switching, slot contribution, and collaborative review).
-- **Multi-Tab Sessions**: Create, switch, and close independent session tabs within the same app.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Real-Time Collaborative Rooms</h3>
+      <ul>
+        <li><strong>Local Host</strong> — Solo desktop mode running directly on your machine.</li>
+        <li><strong>WebSocket (LAN)</strong> — Built-in Rust hub (<code>tokio-tungstenite</code>, port <code>4173</code>) for fast local-network pairing.</li>
+        <li><strong>P2P WebRTC</strong> — Shareable <code>SA-XXXXXX</code> room codes via <code>PeerJS</code> with automatic reconnection backoff.</li>
+        <li><strong>Host &amp; Guest Roles</strong> — Clear boundaries for workspace ownership, rollbacks, and collaborative prompting.</li>
+        <li><strong>Multi-Tab Sessions</strong> — Run and switch between independent session tabs.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Shared Multi-Provider Key Pool</h3>
+      <ul>
+        <li><strong>OpenRouter &amp; OpenAI-Compatible</strong> — Connect any compatible endpoint with remote model discovery.</li>
+        <li><strong>Pooled Slots</strong> — Both Host and Guest can contribute key slots with live usage &amp; token counters.</li>
+        <li><strong>Auto-Cooldown &amp; Failover</strong> — Rate-limited slots enter a <code>60s</code> cooldown and recover automatically, or rotate on demand via <code>/switch</code>.</li>
+        <li><strong>In-Memory Secrets</strong> — API keys are masked in the UI and never persisted in plaintext to session files.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Plan &amp; Build Agent Modes</h3>
+      <ul>
+        <li><strong>Plan Mode</strong> — Read-only exploration and architectural proposals without touching files.</li>
+        <li><strong>Build Mode</strong> — Full agentic workflow with file edits, terminal execution, and streaming output.</li>
+        <li><strong>Inline Cards</strong> — Review tool calls, unified diffs, and terminal outputs directly in the chat timeline.</li>
+        <li><strong>Approval Gates</strong> — Interactive confirmation for sensitive actions and destructive git commands.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Workspace, Checkpoints &amp; Preview</h3>
+      <ul>
+        <li><strong>File Explorer</strong> — Browse the host workspace tree and inspect file contents in the side panel.</li>
+        <li><strong>Checkpoints &amp; Rollback</strong> — Track touched files by source (<code>agent_prompt</code>, <code>auto_verify_fix</code>, <code>external_manual_edit</code>) and revert with <code>/undo</code>.</li>
+        <li><strong>Local Preview Proxy</strong> — Proxy a local dev server port and run an optional auto-verify command.</li>
+        <li><strong>In-App Diagnostics</strong> — Inspect, filter, and clear application and transport logs.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
-### Shared Multi-Provider Key Pool
-- **OpenRouter & OpenAI-Compatible Support**: Connect OpenRouter or any OpenAI-compatible API endpoint with dynamic remote model discovery.
-- **Pooled Key Slots**: Both Host and Guest can add provider slots (`active`, `standby`, `rate_limited`, `error`, `disabled`) with per-slot request and token counters.
-- **Automatic Rate-Limit Recovery & Failover**: Rate-limited slots enter a cooldown (default `60s`) and automatically recover, or can be rotated manually with `/switch`.
-- **In-Memory API Keys**: API keys are masked in UI views and are not persisted in plaintext to session files on disk.
+---
 
-### Plan & Build Agent Modes
-- **Plan Mode**: Read-only inspection and architectural planning without modifying files or running destructive commands.
-- **Build Mode**: Full agentic execution with workspace file edits, terminal command execution, inline unified diff cards, and live streaming responses.
-- **Approval Gates**: Sensitive operations and potentially destructive git/terminal commands surface interactive approval cards before execution.
+## Architecture
 
-### Workspace, Checkpoints & Live Preview
-- **Integrated File Explorer**: Browse the host workspace tree and inspect file contents directly from the side panel.
-- **Checkpoints & Rollback**: Automatic checkpoints track touched files and change sources (`agent_prompt`, `auto_verify_fix`, `external_manual_edit`), allowing the Host to revert with `/undo`.
-- **Local Preview Proxy & Auto-Verify**: Configure a local dev server port and an optional auto-verify command to test changes continuously.
-- **Built-in Diagnostics**: View, filter, and export application and transport logs directly in-app.
+```mermaid
+flowchart LR
+    H["Host Desktop (Tauri + SolidJS)"] <-->|Tauri IPC & Events| B["Rust Backend (AppState)"]
+    G["Guest Client"] <-->|WebSocket :4173 or PeerJS P2P| B
+    B --> P["Provider Pool (OpenRouter / OpenAI-Compatible)"]
+    B --> W["Workspace Engine (Files, Diffs, Checkpoints, Preview)"]
+```
 
 ---
 
 ## Slash Commands
 
-| Command | Scope | Description |
-| :--- | :--- | :--- |
-| `/plan` | Host & Guest | Switch to read-only Plan mode (inspect and propose only) |
-| `/build` | Host & Guest | Switch to Build mode (enable file edits and terminal tools) |
-| `/compact` | Host & Guest | Compact older conversation turns into a concise summary |
-| `/switch [slot]` | Host & Guest | Switch active provider key slot (or cycle to next available) |
-| `/undo` | Host only | Roll back workspace files to the last checkpoint |
-| `/retry` | Host & Guest | Retry the last failed or paused agent turn |
-| `/stop` | Host & Guest | Immediately stop active generation |
-| `/clear` | Host & Guest | Clear active error banner and local preview selection |
+| Command | Who | Description |
+| :--- | :---: | :--- |
+| `/plan` | `Host` `Guest` | Switch to read-only **Plan** mode (inspect and propose only) |
+| `/build` | `Host` `Guest` | Switch to **Build** mode (enable file edits and terminal tools) |
+| `/compact` | `Host` `Guest` | Compact older conversation turns into a concise summary |
+| `/switch [slot]` | `Host` `Guest` | Switch active provider key slot (or cycle to the next available) |
+| `/undo` | `Host` | Roll back workspace files to the last checkpoint |
+| `/retry` | `Host` `Guest` | Retry the last failed or paused agent turn |
+| `/stop` | `Host` `Guest` | Immediately stop active generation |
+| `/clear` | `Host` `Guest` | Clear active error banner and local preview selection |
 
 ---
 
 ## Tech Stack
 
-- **Desktop Shell & Backend**: [Tauri v2](https://v2.tauri.app/) (Rust 2021, Tokio, Reqwest, `tokio-tungstenite`, `notify`, `similar`)
-- **Frontend**: [SolidJS](https://www.solidjs.com/), TypeScript, [Tailwind CSS v4](https://tailwindcss.com/), [Lucide Solid](https://lucide.dev/)
-- **P2P Transport**: [PeerJS](https://peerjs.com/) (WebRTC DataChannels)
-- **Build & Test**: [Vite 6](https://vite.dev/), [Vitest](https://vitest.dev/)
+| Layer | Technologies |
+| :--- | :--- |
+| **Desktop & Backend** | [Tauri v2](https://v2.tauri.app/), Rust 2021, Tokio, Reqwest, `tokio-tungstenite`, `notify`, `similar` |
+| **Frontend** | [SolidJS](https://www.solidjs.com/), TypeScript, [Tailwind CSS v4](https://tailwindcss.com/), [Lucide Solid](https://lucide.dev/) |
+| **P2P Networking** | [PeerJS](https://peerjs.com/) (WebRTC DataChannels) |
+| **Tooling & Testing** | [Vite 6](https://vite.dev/), [Vitest](https://vitest.dev/) |
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Node.js** `22+` and `npm`
+- **Rust** stable toolchain ([rustup](https://rustup.rs/))
+- **Tauri v2** OS dependencies ([Prerequisites Guide](https://v2.tauri.app/start/prerequisites/))
+
+### 1. Clone & Install
+
+```bash
+git clone https://github.com/M0ofex/ShareAGent.git
+cd ShareAGent
+npm install
+```
+
+### 2. Run in Development
+
+```bash
+# Full desktop app (Vite frontend + Rust Tauri backend)
+npm run tauri dev
+
+# Frontend only (UI / transport testing in browser)
+npm run dev
+```
+
+### 3. Test & Typecheck
+
+```bash
+# Frontend unit tests (Vitest)
+npm test
+
+# TypeScript check + Vite production bundle
+npm run build
+
+# Rust backend tests
+cd src-tauri && cargo test
+```
+
+### 4. Production Build
+
+```bash
+npm run tauri build
+```
 
 ---
 
 ## Project Structure
+
+<details>
+<summary><strong>Click to expand repository layout</strong></summary>
 
 ```text
 ShareAGent/
@@ -98,69 +189,10 @@ ShareAGent/
 └── vite.config.ts
 ```
 
----
-
-## Getting Started
-
-### Prerequisites
-
-- **Node.js** `22+` and `npm`
-- **Rust** (stable toolchain via [rustup](https://rustup.rs/))
-- **Tauri v2 system dependencies** for your OS ([Tauri Prerequisites](https://v2.tauri.app/start/prerequisites/))
-
-### Installation
-
-```bash
-git clone https://github.com/M0ofex/ShareAGent.git
-cd ShareAGent
-npm install
-```
-
-### Development
-
-Run the full desktop application (Vite frontend + Rust Tauri backend) in development mode:
-
-```bash
-npm run tauri dev
-```
-
-Or run the frontend dev server alone (for UI/transport testing in browser):
-
-```bash
-npm run dev
-```
-
-### Testing & Typechecking
-
-Run the frontend unit tests with Vitest:
-
-```bash
-npm test
-```
-
-Run TypeScript typechecking and Vite production bundle:
-
-```bash
-npm run build
-```
-
-Run Rust backend checks/tests:
-
-```bash
-cd src-tauri
-cargo test
-```
-
-### Production Build
-
-Build the native desktop installer and updater artifacts:
-
-```bash
-npm run tauri build
-```
+</details>
 
 ---
 
 ## Releases & Auto-Updates
 
-ShareAGent includes `tauri-plugin-updater` configured against GitHub Releases. Pushing a version tag (`v*`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish signed release artifacts.
+ShareAGent uses `tauri-plugin-updater` configured against GitHub Releases. Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish signed release artifacts.
