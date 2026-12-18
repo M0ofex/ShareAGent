@@ -42,6 +42,6 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: ShareAGent v__VERSION__
-          releaseBody: "See the assets to download and install this version."
+          generateReleaseNotes: true
           releaseDraft: false
           prerelease: false

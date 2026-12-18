@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import { FolderGit2, MessageSquare, Plus, X } from "lucide-solid";
 import type { PeerRole, TabSummary } from "../types";
+import { t } from "../i18n";
 
 export interface TabBarProps {
   role: PeerRole;
@@ -16,7 +17,7 @@ export function TabBar(props: TabBarProps) {
 
   return (
     <nav
-      aria-label="Project session tabs"
+      aria-label={t("tabbar.navLabel")}
       class="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-800 bg-zinc-950/90 px-3 py-1.5"
     >
       <For each={props.tabs}>
@@ -35,7 +36,7 @@ export function TabBar(props: TabBarProps) {
                 disabled={!isHost()}
                 onClick={() => props.onSwitchTab(tab.id)}
                 title={tab.workspace_root ?? tab.title}
-                class="flex min-w-0 items-center gap-1.5 text-left focus-visible:outline-none disabled:cursor-default"
+                class="flex min-w-0 items-center gap-1.5 text-start focus-visible:outline-none disabled:cursor-default"
               >
                 <Show
                   when={tab.workspace_root}
@@ -57,7 +58,7 @@ export function TabBar(props: TabBarProps) {
                 <Show when={tab.busy}>
                   <span
                     class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400 animate-pulse"
-                    title="Generating response"
+                    title={t("tabbar.generating")}
                   />
                 </Show>
               </button>
@@ -65,12 +66,12 @@ export function TabBar(props: TabBarProps) {
               <Show when={isHost()}>
                 <button
                   type="button"
-                  aria-label={`Close tab ${tab.title}`}
+                  aria-label={t("tabbar.closeTab", { title: tab.title })}
                   onClick={(e) => {
                     e.stopPropagation();
                     void props.onCloseTab(tab.id);
                   }}
-                  class="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+                  class="ms-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
                 >
                   <X class="h-3 w-3" aria-hidden="true" />
                 </button>
@@ -84,11 +85,11 @@ export function TabBar(props: TabBarProps) {
         <button
           type="button"
           onClick={() => props.onCreateTab()}
-          aria-label="New project tab"
+          aria-label={t("tabbar.newTabLabel")}
           class="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-dashed border-zinc-700 px-2 text-xs text-zinc-400 hover:border-zinc-500 hover:bg-zinc-900 hover:text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
         >
           <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-          <span>New Tab</span>
+          <span>{t("tabbar.newTab")}</span>
         </button>
       </Show>
     </nav>

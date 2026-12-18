@@ -15,6 +15,8 @@ import {
 } from "lucide-solid";
 import type { LogEntry } from "../types";
 import { isTauriRuntime } from "../transport/roomTransport";
+import { formatLocalizedTime, locale, setLocale, t } from "../i18n";
+import { MessageContent } from "./MessageContent";
 
 export interface SettingsModalProps {
   open: boolean;
@@ -31,12 +33,14 @@ export interface SettingsModalProps {
 export function SettingsModal(props: SettingsModalProps) {
   let dialogRef: HTMLDialogElement | undefined;
 
-  const [appVersion, setAppVersion] = createSignal("0.1.4");
+  const [appVersion, setAppVersion] = createSignal("0.1.6");
   const [checking, setChecking] = createSignal(false);
   const [installing, setInstalling] = createSignal(false);
   const [updateMessage, setUpdateMessage] = createSignal<string | null>(null);
   const [updateError, setUpdateError] = createSignal<string | null>(null);
   const [copiedLogs, setCopiedLogs] = createSignal(false);
+  const [refreshingLogs, setRefreshingLogs] = createSignal(false);
+  const [refreshedLogs, setRefreshedLogs] = createSignal(false);
 
   onMount(() => {
     if (isTauriRuntime()) {
@@ -64,6 +68,22 @@ export function SettingsModal(props: SettingsModalProps) {
     return all;
   };
 
+  const handleRefreshLogs = async () => {
+    if (refreshingLogs()) return;
+    setRefreshingLogs(true);
+    setRefreshedLogs(false);
+    try {
+      await Promise.all([
+        Promise.resolve(props.onRefreshLogs()),
+        new Promise((resolve) => window.setTimeout(resolve, 250)),
+      ]);
+      setRefreshedLogs(true);
+      window.setTimeout(() => setRefreshedLogs(false), 1200);
+    } finally {
+      setRefreshingLogs(false);
+    }
+  };
+
   const handleCheckUpdates = async () => {
     if (checking()) return;
     setChecking(true);
@@ -71,20 +91,24 @@ export function SettingsModal(props: SettingsModalProps) {
     setUpdateError(null);
     if (!isTauriRuntime()) {
       setChecking(false);
-      setUpdateMessage("Update checks run inside the desktop app.");
+      setUpdateMessage(t("settings.desktopOnly"));
       return;
     }
     try {
       const found = await check();
       props.onUpdateFound(found ?? null);
       if (found) {
-        setUpdateMessage(`New version v${found.version} is available!`);
+        setUpdateMessage(
+          t("settings.newVersionAvailable", { version: found.version }),
+        );
       } else {
-        setUpdateMessage(`You are on the latest version (v${appVersion()}).`);
+        setUpdateMessage(
+          t("settings.latestVersion", { version: appVersion() }),
+        );
       }
     } catch (err) {
       setUpdateError(
-        err instanceof Error ? err.message : "Failed to check for updates.",
+        err instanceof Error ? err.message : t("settings.checkFailed"),
       );
     } finally {
       setChecking(false);
@@ -102,7 +126,7 @@ export function SettingsModal(props: SettingsModalProps) {
     } catch (err) {
       setInstalling(false);
       setUpdateError(
-        err instanceof Error ? err.message : "Failed to install update.",
+        err instanceof Error ? err.message : t("settings.installFailed"),
       );
     }
   };
@@ -148,12 +172,12 @@ export function SettingsModal(props: SettingsModalProps) {
               id="settings-modal-title"
               class="m-0 text-sm font-semibold text-zinc-100"
             >
-              App Settings & Diagnostics
+              {t("settings.title")}
             </h2>
           </div>
           <button
             type="button"
-            aria-label="Close settings"
+            aria-label={t("settings.close")}
             onClick={props.onClose}
             class="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
           >
@@ -162,22 +186,66 @@ export function SettingsModal(props: SettingsModalProps) {
         </div>
 
         <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+          {/* Language & Direction */}
+          <section class="rounded-lg border border-zinc-800 bg-zinc-950/70 p-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-semibold text-zinc-200">
+                  {t("settings.languageTitle")}
+                </div>
+                <p class="m-0 mt-1 text-[11px] text-zinc-400">
+                  {t("settings.languageDesc")}
+                </p>
+              </div>
+              <div
+                role="group"
+                aria-label={t("settings.languageTitle")}
+                class="inline-flex items-center rounded-md border border-zinc-800 bg-zinc-900 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={locale() === "en"}
+                  onClick={() => setLocale("en")}
+                  class={`min-h-7 rounded px-3 py-1 text-xs font-medium transition-colors ${
+                    locale() === "en"
+                      ? "bg-indigo-600 text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {t("settings.langEn")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={locale() === "ar"}
+                  onClick={() => setLocale("ar")}
+                  class={`min-h-7 rounded px-3 py-1 text-xs font-medium transition-colors ${
+                    locale() === "ar"
+                      ? "bg-indigo-600 text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {t("settings.langAr")}
+                </button>
+              </div>
+            </div>
+          </section>
+
           {/* Version & Updates */}
           <section class="rounded-lg border border-zinc-800 bg-zinc-950/70 p-3.5 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div class="text-xs font-semibold text-zinc-200">
-                  ShareAGent Version{" "}
-                  <span class="ml-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-indigo-300">
+                  {t("settings.versionTitle")}{" "}
+                  <span class="ms-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-indigo-300">
                     v{appVersion()}
                   </span>
                 </div>
                 <p class="m-0 mt-1 text-[11px] text-zinc-400">
-                  Updates are pulled directly from{" "}
+                  {t("settings.versionDescPrefix")}{" "}
                   <span class="font-mono text-zinc-300">
                     M0ofex/ShareAGent
                   </span>{" "}
-                  GitHub Releases.
+                  {t("settings.versionDescSuffix")}
                 </p>
               </div>
 
@@ -200,7 +268,9 @@ export function SettingsModal(props: SettingsModalProps) {
                     />
                   </Show>
                   <span>
-                    {checking() ? "Checking..." : "Check for Updates"}
+                    {checking()
+                      ? t("settings.checking")
+                      : t("settings.checkUpdates")}
                   </span>
                 </button>
 
@@ -215,14 +285,40 @@ export function SettingsModal(props: SettingsModalProps) {
                       <Download class="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
                         {installing()
-                          ? "Installing..."
-                          : `Update to v${upd().version}`}
+                          ? t("app.installing")
+                          : t("settings.updateTo", { version: upd().version })}
                       </span>
                     </button>
                   )}
                 </Show>
               </div>
             </div>
+
+            <Show when={props.availableUpdate}>
+              {(upd) => (
+                <div class="rounded-md border border-emerald-500/30 bg-emerald-950/20 p-3">
+                  <div class="mb-1.5 flex items-center justify-between gap-2 border-b border-emerald-500/20 pb-1.5 text-xs font-semibold text-emerald-200">
+                    <span>
+                      {t("settings.releaseNotesTitle", {
+                        version: upd().version,
+                      })}
+                    </span>
+                    <Show when={upd().date}>
+                      {(d) => (
+                        <span class="font-mono text-[10px] font-normal text-emerald-300/75">
+                          {d()}
+                        </span>
+                      )}
+                    </Show>
+                  </div>
+                  <div class="max-h-48 overflow-y-auto text-xs text-zinc-200">
+                    <MessageContent
+                      content={upd().body?.trim() || t("settings.noReleaseNotes")}
+                    />
+                  </div>
+                </div>
+              )}
+            </Show>
 
             <Show when={updateMessage()}>
               {(msg) => (
@@ -254,18 +350,29 @@ export function SettingsModal(props: SettingsModalProps) {
                   aria-hidden="true"
                 />
                 <span class="text-xs font-semibold text-zinc-200">
-                  Application Logs ({mergedLogs().length})
+                  {t("settings.logsTitle", { count: mergedLogs().length })}
                 </span>
               </div>
 
               <div class="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => void props.onRefreshLogs()}
-                  class="inline-flex h-7 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 text-[11px] text-zinc-200 hover:bg-zinc-700"
+                  disabled={refreshingLogs()}
+                  onClick={() => void handleRefreshLogs()}
+                  class="inline-flex h-7 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 text-[11px] text-zinc-200 hover:bg-zinc-700 disabled:opacity-60"
                 >
-                  <RefreshCw class="h-3 w-3" aria-hidden="true" />
-                  <span>Refresh</span>
+                  <Show
+                    when={refreshedLogs()}
+                    fallback={
+                      <RefreshCw
+                        class={`h-3 w-3 ${refreshingLogs() ? "animate-spin" : ""}`}
+                        aria-hidden="true"
+                      />
+                    }
+                  >
+                    <CheckCircle2 class="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                  </Show>
+                  <span>{t("common.refresh")}</span>
                 </button>
                 <button
                   type="button"
@@ -274,7 +381,9 @@ export function SettingsModal(props: SettingsModalProps) {
                   class="inline-flex h-7 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 text-[11px] text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
                 >
                   <Copy class="h-3 w-3" aria-hidden="true" />
-                  <span>{copiedLogs() ? "Copied" : "Copy"}</span>
+                  <span>
+                    {copiedLogs() ? t("common.copied") : t("common.copy")}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -282,7 +391,7 @@ export function SettingsModal(props: SettingsModalProps) {
                   class="inline-flex h-7 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 text-[11px] text-zinc-300 hover:bg-zinc-700"
                 >
                   <Trash2 class="h-3 w-3" aria-hidden="true" />
-                  <span>Clear</span>
+                  <span>{t("common.clear")}</span>
                 </button>
               </div>
             </div>
@@ -290,10 +399,11 @@ export function SettingsModal(props: SettingsModalProps) {
             <Show when={props.logFilePath}>
               {(path) => (
                 <div
+                  dir="ltr"
                   class="truncate rounded border border-zinc-800/80 bg-zinc-900/60 px-2 py-1 font-mono text-[10px] text-zinc-400"
                   title={path()}
                 >
-                  Log file: {path()}
+                  {t("settings.logFile", { path: path() })}
                 </div>
               )}
             </Show>
@@ -303,13 +413,14 @@ export function SettingsModal(props: SettingsModalProps) {
                 when={mergedLogs().length > 0}
                 fallback={
                   <div class="py-6 text-center font-sans text-xs text-zinc-500">
-                    No errors or diagnostic logs recorded yet.
+                    {t("settings.logsEmpty")}
                   </div>
                 }
               >
                 <For each={mergedLogs()}>
                   {(entry) => (
                     <div
+                      dir="ltr"
                       class={`rounded border px-2.5 py-1.5 ${
                         entry.level === "error"
                           ? "border-rose-500/35 bg-rose-950/30 text-rose-200"
@@ -322,9 +433,7 @@ export function SettingsModal(props: SettingsModalProps) {
                         <span>
                           [{entry.level.toUpperCase()}] {entry.source}
                         </span>
-                        <span>
-                          {new Date(entry.timestamp).toLocaleTimeString()}
-                        </span>
+                        <span>{formatLocalizedTime(entry.timestamp)}</span>
                       </div>
                       <div class="mt-0.5 whitespace-pre-wrap break-words">
                         {entry.message}

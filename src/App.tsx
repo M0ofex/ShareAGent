@@ -12,6 +12,7 @@ import { SidePanel } from "./components/SidePanel";
 import { TopBar } from "./components/TopBar";
 import { TabBar } from "./components/TabBar";
 import { SessionProvider, useSessionStore } from "./store/sessionStore";
+import { t } from "./i18n";
 
 export default function App() {
   const store = useSessionStore();
@@ -20,6 +21,28 @@ export default function App() {
   );
   const [availableUpdate, setAvailableUpdate] = createSignal<Update | null>(null);
   const [installingUpdate, setInstallingUpdate] = createSignal(false);
+  const [sideWidth, setSideWidth] = createSignal<number>(448);
+
+  const startSideResize = (e: PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sideWidth();
+    const isRtl = document.documentElement.dir === "rtl";
+    const onMove = (ev: PointerEvent) => {
+      const delta = isRtl ? ev.clientX - startX : startX - ev.clientX;
+      setSideWidth(Math.min(720, Math.max(280, startW + delta)));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("blur", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", onUp);
+  };
 
   onMount(() => {
     void store.initHostSession();
@@ -32,21 +55,29 @@ export default function App() {
       store.appendClientLog("error", "app", `Unhandled rejection: ${reason}`);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        !e.altKey &&
-        !e.shiftKey &&
-        e.key.toLowerCase() === "p"
-      ) {
-        e.preventDefault();
-        store.setActiveSideTab("explorer");
-        queueMicrotask(() => {
-          const input = document.getElementById(
-            "explorer-file-search",
-          ) as HTMLInputElement | null;
-          input?.focus();
-          input?.select();
-        });
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        const key = e.key.toLowerCase();
+        if (key === "p") {
+          e.preventDefault();
+          store.setActiveSideTab("explorer");
+          queueMicrotask(() => {
+            const input = document.getElementById(
+              "explorer-file-search",
+            ) as HTMLInputElement | null;
+            input?.focus();
+            input?.select();
+          });
+        } else if (key === "t" && store.state.role === "host") {
+          e.preventDefault();
+          void store.createTab();
+        } else if (
+          key === "w" &&
+          store.state.role === "host" &&
+          store.state.snapshot.active_tab_id
+        ) {
+          e.preventDefault();
+          void store.closeTab(store.state.snapshot.active_tab_id);
+        }
       }
     };
     window.addEventListener("error", onWinError);
@@ -79,11 +110,11 @@ export default function App() {
       (store.state.snapshot.tabs ?? []).some((t) => t.busy);
 
     if (hasPendingApproval) {
-      document.title = "\u26A0 Approval Needed \u2014 ShareAGent";
+      document.title = `\u26A0 ${t("app.titleApproval")}`;
     } else if (isBusy) {
-      document.title = "Working... \u2014 ShareAGent";
+      document.title = t("app.titleWorking");
     } else {
-      document.title = "ShareAGent";
+      document.title = t("app.title");
     }
   });
 
@@ -97,7 +128,7 @@ export default function App() {
     } catch (err) {
       setInstallingUpdate(false);
       store.setErrorBanner(
-        err instanceof Error ? err.message : "Failed to install update",
+        err instanceof Error ? err.message : t("app.installUpdateFailed"),
       );
     }
   };
@@ -116,9 +147,9 @@ export default function App() {
         {/* Accessibility Skip Link */}
         <a
           href="#chat-composer-input"
-          class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-indigo-600 focus:px-3 focus:py-1.5 focus:text-xs focus:font-semibold focus:text-white"
+          class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:start-2 focus:z-50 focus:rounded-md focus:bg-indigo-600 focus:px-3 focus:py-1.5 focus:text-xs focus:font-semibold focus:text-white"
         >
-          Skip to chat composer
+          {t("app.skipToComposer")}
         </a>
 
         {/* Top Bar */}
@@ -145,7 +176,6 @@ export default function App() {
           onResyncRoom={() => store.resyncRoom()}
           onUndoCheckpoint={() => store.undoLastStep()}
           onToggleSideTab={(tab) => store.toggleSideTab(tab)}
-          onOpenSettings={() => store.setSettingsModalOpen(true)}
         />
 
         <TabBar
@@ -164,21 +194,30 @@ export default function App() {
               <div class="flex items-center gap-2">
                 <Download class="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
                 <span>
-                  Update <strong>v{upd().version}</strong> is ready.
+                  {t("app.updateReady", { version: `v${upd().version}` })}
                 </span>
               </div>
               <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => store.setSettingsModalOpen(true)}
+                  class="rounded border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/60"
+                >
+                  {t("app.viewChanges")}
+                </button>
                 <button
                   type="button"
                   disabled={installingUpdate()}
                   onClick={() => void handleInstallUpdate()}
                   class="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
                 >
-                  {installingUpdate() ? "Installing..." : "Update & Restart"}
+                  {installingUpdate()
+                    ? t("app.installing")
+                    : t("app.updateAndRestart")}
                 </button>
                 <button
                   type="button"
-                  aria-label="Dismiss update banner"
+                  aria-label={t("app.dismissUpdateBanner")}
                   onClick={() => setAvailableUpdate(null)}
                   class="inline-flex h-6 w-6 items-center justify-center rounded text-emerald-300 hover:bg-emerald-900/50"
                 >
@@ -205,7 +244,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                aria-label="Dismiss error alert"
+                aria-label={t("app.dismissErrorAlert")}
                 onClick={() => store.clearErrorBanner()}
                 class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-rose-300 hover:bg-rose-900/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-rose-300"
               >
@@ -247,16 +286,24 @@ export default function App() {
                 store.submitChatInput(text, attachments)
               }
               onEmergencyStop={() => store.emergencyStop()}
+              onOpenSettings={() => store.setSettingsModalOpen(true)}
             />
           </main>
 
           <Show when={store.state.activeSideTab !== "none"}>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              onPointerDown={startSideResize}
+              class="hidden w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-indigo-500/60 sm:block"
+            />
             <SidePanel
               activeTab={
                 store.state.activeSideTab === "none"
                   ? "explorer"
                   : store.state.activeSideTab
               }
+              widthPx={sideWidth()}
               role={store.state.role}
               fileTree={store.state.fileTree}
               selectedFile={store.state.selectedFile}

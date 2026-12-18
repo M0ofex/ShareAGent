@@ -29,6 +29,7 @@ import type {
   RemoteModelOption,
   SlotStatus,
 } from "../types";
+import { t } from "../i18n";
 
 export interface ProviderDrawerProps {
   open: boolean;
@@ -74,28 +75,28 @@ function statusBadgeMeta(status: SlotStatus) {
   switch (status) {
     case "active":
       return {
-        label: "Active",
+        label: t("provider.statusActive"),
         cls: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
       };
     case "standby":
       return {
-        label: "Standby",
+        label: t("provider.statusStandby"),
         cls: "border-sky-500/35 bg-sky-500/15 text-sky-300",
       };
     case "rate_limited":
       return {
-        label: "Rate Limited",
+        label: t("provider.statusRateLimited"),
         cls: "border-amber-500/45 bg-amber-500/15 text-amber-300",
       };
     case "error":
       return {
-        label: "Error",
+        label: t("provider.statusError"),
         cls: "border-rose-500/45 bg-rose-500/15 text-rose-300",
       };
     case "disabled":
     default:
       return {
-        label: "Disabled",
+        label: t("provider.statusDisabled"),
         cls: "border-zinc-700 bg-zinc-800 text-zinc-400",
       };
   }
@@ -302,7 +303,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
       aria-labelledby="provider-drawer-title"
       onClose={() => props.onClose()}
       onClick={handleBackdropClick}
-      class="m-0 ml-auto h-dvh max-h-none w-full max-w-lg border-l border-zinc-800 bg-zinc-950 p-0 text-zinc-100 shadow-2xl overscroll-contain backdrop:bg-black/65 backdrop:backdrop-blur-xs"
+      class="m-0 ms-auto h-dvh max-h-none w-full max-w-lg border-s border-zinc-800 bg-zinc-950 p-0 text-zinc-100 shadow-2xl overscroll-contain backdrop:bg-black/65 backdrop:backdrop-blur-xs"
     >
       <div class="flex h-full flex-col">
         {/* Header */}
@@ -317,16 +318,16 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 id="provider-drawer-title"
                 class="text-sm font-semibold text-zinc-100 m-0"
               >
-                Provider Key Pool & Failover
+                {t("provider.title")}
               </h1>
               <p class="mt-0.5 text-xs text-zinc-400 m-0">
-                Pool Host and Guest keys with automatic HTTP 429 continuation.
+                {t("provider.subtitle")}
               </p>
             </div>
           </div>
           <button
             type="button"
-            aria-label="Close provider key pool drawer"
+            aria-label={t("provider.close")}
             onClick={() => dialogRef?.close()}
             class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
           >
@@ -343,10 +344,9 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
               aria-hidden="true"
             />
             <div class="leading-relaxed">
-              <strong>Session-scoped key privacy:</strong> Raw API keys live
-              only in memory for this session by default and are cleared when
-              ShareAGent closes. Peers and disk snapshots only ever see masked
-              identifiers (<code class="font-mono">sk-or-...9a12</code>).
+              <strong>{t("provider.privacyStrong")}</strong>{" "}
+              {t("provider.privacyBody")} (
+              <code class="font-mono">sk-or-...9a12</code>).
             </div>
           </div>
 
@@ -357,7 +357,9 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 id="configured-slots-heading"
                 class="text-xs font-semibold text-zinc-300 m-0"
               >
-                Configured Slots ({props.providers.length})
+                {t("provider.configuredSlots", {
+                  count: props.providers.length,
+                })}
               </h2>
               <Show when={editingId()}>
                 <button
@@ -366,7 +368,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                   class="inline-flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                 >
                   <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>New slot instead</span>
+                  <span>{t("provider.newSlotInstead")}</span>
                 </button>
               </Show>
             </div>
@@ -375,8 +377,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
               when={props.providers.length > 0}
               fallback={
                 <div class="rounded-md border border-dashed border-zinc-800 bg-zinc-900/40 px-4 py-5 text-center text-xs text-zinc-400">
-                  No API key slots added yet. Add an OpenRouter or
-                  OpenAI-compatible slot below to begin.
+                  {t("provider.emptySlots")}
                 </div>
               }
             >
@@ -410,7 +411,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                                   : "border-cyan-500/35 bg-cyan-500/15 text-cyan-300"
                               }`}
                             >
-                              {slot.owner === "host" ? "Host" : "Guest"}
+                              {slot.owner === "host" ? t("role.host") : t("role.guest")}
                             </span>
                             <span
                               class={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${badge().cls}`}
@@ -440,7 +441,10 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                           </div>
 
                           <code class="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
-                            {slot.masked_key || (slot.has_key ? "masked" : "no key")}
+                            {slot.masked_key ||
+                              (slot.has_key
+                                ? t("provider.masked")
+                                : t("provider.noKey"))}
                           </code>
                         </div>
 
@@ -449,8 +453,10 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                             {slot.model}
                           </span>
                           <span class="font-mono">
-                            {slot.requests_count} req ·{" "}
-                            {slot.tokens_used.toLocaleString()} tok
+                            {t("provider.reqTok", {
+                              requests: slot.requests_count,
+                              tokens: slot.tokens_used.toLocaleString(),
+                            })}
                           </span>
                         </div>
 
@@ -473,7 +479,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                                 class="inline-flex min-h-7 items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                               >
                                 <Check class="h-3 w-3" aria-hidden="true" />
-                                <span>Use Slot</span>
+                                <span>{t("provider.useSlot")}</span>
                               </button>
                             </Show>
 
@@ -498,7 +504,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                                     aria-hidden="true"
                                   />
                                 </Show>
-                                <span>Test</span>
+                                <span>{t("provider.test")}</span>
                               </button>
                             </Show>
 
@@ -510,19 +516,23 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                             >
                               <button
                                 type="button"
-                                aria-label={`Edit ${slot.label}`}
+                                aria-label={t("provider.editSlotAria", {
+                                  label: slot.label,
+                                })}
                                 onClick={() => startEditingSlot(slot)}
                                 class="inline-flex min-h-7 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                               >
                                 <Pencil class="h-3 w-3" aria-hidden="true" />
-                                <span>Edit</span>
+                                <span>{t("common.edit")}</span>
                               </button>
                             </Show>
 
                             <Show when={props.role === "host"}>
                               <button
                                 type="button"
-                                aria-label={`Remove ${slot.label}`}
+                                aria-label={t("provider.removeSlotAria", {
+                                  label: slot.label,
+                                })}
                                 onClick={() => props.onDeleteSlot(slot.id)}
                                 class="inline-flex min-h-7 items-center rounded border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300 hover:bg-rose-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
                               >
@@ -550,8 +560,11 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
               class="text-xs font-semibold text-zinc-100 m-0"
             >
               {editingId()
-                ? "Edit Provider Key Slot"
-                : `Contribute ${props.role === "host" ? "Host" : "Guest"} Key Slot`}
+                ? t("provider.editSlotTitle")
+                : t("provider.addSlotTitle", {
+                    role:
+                      props.role === "host" ? t("role.host") : t("role.guest"),
+                  })}
             </h2>
 
             <Show when={formError()}>
@@ -570,7 +583,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
             {/* Provider Type Radio Group (2 options -> visible radios per Modern Web Guidance Forms matrix) */}
             <fieldset class="m-0 border-0 p-0">
               <legend class="mb-1.5 font-medium text-zinc-300">
-                Provider Endpoint Type
+                {t("provider.endpointType")}
               </legend>
               <div class="grid grid-cols-2 gap-2">
                 <div class="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2">
@@ -587,7 +600,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                     for="ptype-openrouter"
                     class="cursor-pointer font-medium text-zinc-200"
                   >
-                    OpenRouter
+                    {t("provider.openRouter")}
                   </label>
                 </div>
                 <div class="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2">
@@ -606,7 +619,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                     for="ptype-openai"
                     class="cursor-pointer font-medium text-zinc-200"
                   >
-                    OpenAI-Compatible
+                    {t("provider.openAiCompatible")}
                   </label>
                 </div>
               </div>
@@ -614,7 +627,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
 
             <div class="space-y-1">
               <label for="slot-label-input" class="block font-medium text-zinc-300">
-                Slot Label <span aria-hidden="true">*</span>
+                {t("provider.slotLabel")} <span aria-hidden="true">*</span>
               </label>
               <input
                 id="slot-label-input"
@@ -628,8 +641,8 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 }}
                 placeholder={
                   props.role === "host"
-                    ? "Host OpenRouter Primary"
-                    : "Guest OpenRouter Backup"
+                    ? t("provider.slotPlaceholderHost")
+                    : t("provider.slotPlaceholderGuest")
                 }
                 class="h-9 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
               />
@@ -640,12 +653,13 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 for="slot-baseurl-input"
                 class="block font-medium text-zinc-300"
               >
-                Base URL <span aria-hidden="true">*</span>
+                {t("provider.baseUrl")} <span aria-hidden="true">*</span>
               </label>
               <input
                 id="slot-baseurl-input"
                 name="base_url"
                 type="url"
+                dir="ltr"
                 required
                 value={baseUrl()}
                 onInput={(e) => {
@@ -681,7 +695,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
             <div class="space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <label for="slot-model-input" class="block font-medium text-zinc-300">
-                  Model ID <span aria-hidden="true">*</span>
+                  {t("provider.modelId")} <span aria-hidden="true">*</span>
                 </label>
                 <button
                   type="button"
@@ -691,10 +705,10 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 >
                   <Show
                     when={fetchingModels()}
-                    fallback={<span>Fetch Models</span>}
+                    fallback={<span>{t("provider.fetchModels")}</span>}
                   >
                     <Loader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
-                    <span>Fetching...</span>
+                    <span>{t("provider.fetching")}</span>
                   </Show>
                 </button>
               </div>
@@ -702,6 +716,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 id="slot-model-input"
                 name="model"
                 type="text"
+                dir="ltr"
                 required
                 value={model()}
                 onInput={(e) => {
@@ -723,7 +738,10 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 <div class="mt-1.5 rounded-md border border-zinc-800 bg-zinc-950 p-2 space-y-1.5">
                   <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
                     <span>
-                      Available ({filteredFetchedModels().length}/{fetchedModels().length})
+                      {t("provider.availableModels", {
+                        filtered: filteredFetchedModels().length,
+                        total: fetchedModels().length,
+                      })}
                     </span>
                     <label class="inline-flex cursor-pointer items-center gap-1 text-zinc-300">
                       <input
@@ -732,14 +750,15 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                         onChange={(e) => setFreeOnlyFilter(e.currentTarget.checked)}
                         class="accent-emerald-500"
                       />
-                      <span>Free only</span>
+                      <span>{t("provider.freeOnly")}</span>
                     </label>
                   </div>
-                  <div class="max-h-36 overflow-y-auto space-y-1 pr-1">
+                  <div class="max-h-36 overflow-y-auto space-y-1 pe-1">
                     <For each={filteredFetchedModels().slice(0, 80)}>
                       {(item) => (
                         <button
                           type="button"
+                          dir="ltr"
                           onClick={() => setModel(item.id)}
                           class={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left font-mono text-[11px] hover:bg-zinc-800 ${
                             model() === item.id
@@ -750,7 +769,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                           <span class="truncate">{item.id}</span>
                           <Show when={item.is_free}>
                             <span class="shrink-0 rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-semibold text-emerald-300">
-                              FREE
+                              {t("provider.freeBadge")}
                             </span>
                           </Show>
                         </button>
@@ -780,7 +799,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                   for="slot-apikey-input"
                   class="block font-medium text-zinc-300"
                 >
-                  API Key{" "}
+                  {t("provider.apiKey")}{" "}
                   <Show when={!editingId()}>
                     <span aria-hidden="true">*</span>
                   </Show>
@@ -788,7 +807,11 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 <button
                   type="button"
                   aria-pressed={showKey()}
-                  aria-label={showKey() ? "Hide API key" : "Show API key"}
+                  aria-label={
+                    showKey()
+                      ? t("provider.hideKeyAria")
+                      : t("provider.showKeyAria")
+                  }
                   onClick={() => setShowKey((v) => !v)}
                   class="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                 >
@@ -798,13 +821,16 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                   >
                     <EyeOff class="h-3.5 w-3.5" aria-hidden="true" />
                   </Show>
-                  <span>{showKey() ? "Hide" : "Show"}</span>
+                  <span>
+                    {showKey() ? t("provider.hide") : t("provider.show")}
+                  </span>
                 </button>
               </div>
               <input
                 id="slot-apikey-input"
                 name="api_key"
                 type={showKey() ? "text" : "password"}
+                dir="ltr"
                 required={!editingId()}
                 value={apiKey()}
                 onInput={(e) => {
@@ -817,7 +843,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 spellcheck={false}
                 placeholder={
                   editingId()
-                    ? "Leave blank to keep existing in-memory key"
+                    ? t("provider.apiKeyEditPlaceholder")
                     : "sk-or-v1-..."
                 }
                 class="h-9 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
@@ -837,8 +863,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                 for="slot-session-only"
                 class="cursor-pointer text-[11px] leading-relaxed text-zinc-300"
               >
-                Keep raw API key in session memory only (recommended — cleared
-                on app close; never written in plain text to disk).
+                {t("provider.sessionOnlyLabel")}
               </label>
             </div>
 
@@ -849,7 +874,7 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                   onClick={resetForm}
                   class="inline-flex min-h-8 items-center rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                 >
-                  Cancel Edit
+                  {t("provider.cancelEdit")}
                 </button>
               </Show>
               <button
@@ -864,7 +889,9 @@ export function ProviderDrawer(props: ProviderDrawerProps) {
                   <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                 </Show>
                 <span>
-                  {editingId() ? "Update Slot" : "Add Key Slot to Pool"}
+                  {editingId()
+                    ? t("provider.updateSlot")
+                    : t("provider.addSlotBtn")}
                 </span>
               </button>
             </div>

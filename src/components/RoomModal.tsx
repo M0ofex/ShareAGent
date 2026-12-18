@@ -13,6 +13,7 @@ import {
 } from "lucide-solid";
 import type { PeerRole } from "../types";
 import type { UiConnectionMode, UiConnectionStatus } from "./TopBar";
+import { t } from "../i18n";
 
 export interface RoomModalProps {
   open: boolean;
@@ -89,7 +90,7 @@ export function RoomModal(props: RoomModalProps) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      setLocalError("Clipboard copy unavailable — select and copy manually.");
+      setLocalError(t("room.clipboardUnavailable"));
     }
   };
 
@@ -109,7 +110,7 @@ export function RoomModal(props: RoomModalProps) {
     e.preventDefault();
     const parsedPort = Number.parseInt(wsPort().trim(), 10);
     if (!Number.isFinite(parsedPort) || parsedPort < 1024 || parsedPort > 65535) {
-      setLocalError("Enter a valid TCP port between 1024 and 65535.");
+      setLocalError(t("room.invalidPort"));
       return;
     }
     setLocalError(null);
@@ -187,17 +188,16 @@ export function RoomModal(props: RoomModalProps) {
                 id="room-modal-title"
                 class="text-sm font-semibold text-zinc-100 m-0"
               >
-                Shared Coding Room Connection
+                {t("room.title")}
               </h1>
               <p class="mt-0.5 text-xs text-zinc-400 m-0">
-                Host via 1-click Room Code or LAN WebSocket, or join a peer's
-                session.
+                {t("room.subtitle")}
               </p>
             </div>
           </div>
           <button
             type="button"
-            aria-label="Close room connection dialog"
+            aria-label={t("room.close")}
             onClick={() => dialogRef?.close()}
             class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
           >
@@ -223,12 +223,12 @@ export function RoomModal(props: RoomModalProps) {
                   />
                   <span class="font-semibold text-zinc-100">
                     {props.connectionMode === "p2p_host"
-                      ? "Hosting Room Code (WebRTC P2P)"
+                      ? t("room.hostingP2p")
                       : props.connectionMode === "ws_host"
-                        ? "Hosting Direct WebSocket (LAN/VPN)"
+                        ? t("room.hostingWs")
                         : props.connectionMode === "p2p_guest"
-                          ? "Connected as Guest (Room Code)"
-                          : "Connected as Guest (WebSocket)"}
+                          ? t("room.guestP2p")
+                          : t("room.guestWs")}
                   </span>
                   <span class="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
                     {props.connectionStatus}
@@ -254,7 +254,9 @@ export function RoomModal(props: RoomModalProps) {
                           aria-hidden="true"
                         />
                       </Show>
-                      <span>{copied() ? "Copied" : "Copy"}</span>
+                      <span>
+                        {copied() ? t("common.copied") : t("common.copy")}
+                      </span>
                     </button>
                   </div>
                 </Show>
@@ -267,7 +269,9 @@ export function RoomModal(props: RoomModalProps) {
               >
                 <LogOut class="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
-                  {props.role === "guest" ? "Leave Room" : "Stop Sharing"}
+                  {props.role === "guest"
+                    ? t("room.leaveRoom")
+                    : t("room.stopSharing")}
                 </span>
               </button>
             </div>
@@ -275,7 +279,7 @@ export function RoomModal(props: RoomModalProps) {
             <Show when={props.connectedPeers.length > 0}>
               <div class="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-zinc-800 pt-2 text-[11px] text-zinc-400">
                 <Users class="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                <span>Connected peers:</span>
+                <span>{t("room.connectedPeers")}</span>
                 <For each={props.connectedPeers}>
                   {(peer) => (
                     <span class="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-cyan-200">
@@ -291,7 +295,7 @@ export function RoomModal(props: RoomModalProps) {
         {/* Accessible Tabs: Host a Room vs Join as Guest */}
         <div
           role="tablist"
-          aria-label="Room connection mode"
+          aria-label={t("room.tabListLabel")}
           class="grid grid-cols-2 border-b border-zinc-800 bg-zinc-900/40 px-5 pt-3"
         >
           <button
@@ -310,7 +314,7 @@ export function RoomModal(props: RoomModalProps) {
                 : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            Host a Room
+            {t("room.tabHost")}
           </button>
           <button
             type="button"
@@ -328,7 +332,7 @@ export function RoomModal(props: RoomModalProps) {
                 : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            Join as Guest
+            {t("room.tabJoin")}
           </button>
         </div>
 
@@ -364,17 +368,15 @@ export function RoomModal(props: RoomModalProps) {
                       aria-hidden="true"
                     />
                     <h2 class="text-xs font-semibold text-zinc-100 m-0">
-                      Mode B · 1-Click Shareable Room Code (Internet P2P)
+                      {t("room.modeBTitle")}
                     </h2>
                   </div>
                   <span class="rounded border border-indigo-500/35 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
-                    Zero Port-Forwarding
+                    {t("room.zeroPortForward")}
                   </span>
                 </div>
                 <p class="text-zinc-400 leading-relaxed m-0">
-                  Generates a short <code class="font-mono text-zinc-200">SA-XXXXXX</code>{" "}
-                  code over WebRTC DataChannels so a remote teammate can join
-                  immediately.
+                  {t("room.modeBDesc")}
                 </p>
                 <div class="pt-1">
                   <button
@@ -392,7 +394,7 @@ export function RoomModal(props: RoomModalProps) {
                         aria-hidden="true"
                       />
                     </Show>
-                    <span>Generate Shareable Room Code</span>
+                    <span>{t("room.generateCode")}</span>
                   </button>
                 </div>
               </div>
@@ -408,12 +410,11 @@ export function RoomModal(props: RoomModalProps) {
                     aria-hidden="true"
                   />
                   <h2 class="text-xs font-semibold text-zinc-100 m-0">
-                    Mode A · Direct WebSocket Server (LAN / Tailscale / VPN)
+                    {t("room.modeATitle")}
                   </h2>
                 </div>
                 <p class="text-zinc-400 leading-relaxed m-0">
-                  Binds a local Rust WebSocket server on your machine for
-                  zero-external-dependency LAN or mesh VPN sessions.
+                  {t("room.modeADesc")}
                 </p>
                 <div class="flex flex-wrap items-end gap-2 pt-1">
                   <div class="space-y-1">
@@ -421,12 +422,13 @@ export function RoomModal(props: RoomModalProps) {
                       for="host-ws-port-input"
                       class="block text-[11px] font-medium text-zinc-300"
                     >
-                      Listen Port
+                      {t("room.listenPort")}
                     </label>
                     <input
                       id="host-ws-port-input"
                       name="port"
                       type="text"
+                      dir="ltr"
                       inputmode="numeric"
                       value={wsPort()}
                       onInput={(e) => setWsPort(e.currentTarget.value)}
@@ -447,7 +449,7 @@ export function RoomModal(props: RoomModalProps) {
                         aria-hidden="true"
                       />
                     </Show>
-                    <span>Start Direct WS Host</span>
+                    <span>{t("room.startWsHost")}</span>
                   </button>
                 </div>
               </form>
@@ -467,7 +469,7 @@ export function RoomModal(props: RoomModalProps) {
                   for="guest-display-name-input"
                   class="block font-medium text-zinc-300"
                 >
-                  Your Display Name in Chat <span aria-hidden="true">*</span>
+                  {t("room.displayNameLabel")} <span aria-hidden="true">*</span>
                 </label>
                 <input
                   id="guest-display-name-input"
@@ -476,7 +478,7 @@ export function RoomModal(props: RoomModalProps) {
                   required
                   value={guestName()}
                   onInput={(e) => setGuestName(e.currentTarget.value)}
-                  placeholder="Alex (Guest)"
+                  placeholder={t("room.displayNamePlaceholder")}
                   class="h-9 w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
                 />
               </div>
@@ -487,7 +489,7 @@ export function RoomModal(props: RoomModalProps) {
                 class="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-2.5"
               >
                 <h2 class="text-xs font-semibold text-zinc-100 m-0">
-                  Mode B · Join with Room Code
+                  {t("room.joinCodeTitle")}
                 </h2>
                 <div class="flex flex-wrap items-end gap-2">
                   <div class="min-w-48 flex-1 space-y-1">
@@ -495,12 +497,13 @@ export function RoomModal(props: RoomModalProps) {
                       for="join-room-code-input"
                       class="block text-[11px] font-medium text-zinc-400"
                     >
-                      Shareable Room Code
+                      {t("room.shareableCodeLabel")}
                     </label>
                     <input
                       id="join-room-code-input"
                       name="room_code"
                       type="text"
+                      dir="ltr"
                       value={joinRoomCode()}
                       onInput={(e) => setJoinRoomCode(e.currentTarget.value)}
                       autocorrect="off"
@@ -521,7 +524,7 @@ export function RoomModal(props: RoomModalProps) {
                         aria-hidden="true"
                       />
                     </Show>
-                    <span>Join Room Code</span>
+                    <span>{t("room.joinRoomCode")}</span>
                   </button>
                 </div>
               </form>
@@ -532,7 +535,7 @@ export function RoomModal(props: RoomModalProps) {
                 class="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-2.5"
               >
                 <h2 class="text-xs font-semibold text-zinc-100 m-0">
-                  Mode A · Join via Direct WebSocket URL
+                  {t("room.joinWsTitle")}
                 </h2>
                 <div class="flex flex-wrap items-end gap-2">
                   <div class="min-w-48 flex-1 space-y-1">
@@ -540,12 +543,13 @@ export function RoomModal(props: RoomModalProps) {
                       for="join-ws-url-input"
                       class="block text-[11px] font-medium text-zinc-400"
                     >
-                      Host WebSocket Address
+                      {t("room.hostWsLabel")}
                     </label>
                     <input
                       id="join-ws-url-input"
                       name="ws_url"
                       type="text"
+                      dir="ltr"
                       value={joinWsUrl()}
                       onInput={(e) => setJoinWsUrl(e.currentTarget.value)}
                       autocorrect="off"
@@ -566,7 +570,7 @@ export function RoomModal(props: RoomModalProps) {
                         aria-hidden="true"
                       />
                     </Show>
-                    <span>Join WebSocket</span>
+                    <span>{t("room.joinWs")}</span>
                   </button>
                 </div>
               </form>

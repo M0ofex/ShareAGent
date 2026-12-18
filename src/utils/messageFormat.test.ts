@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { parseMessageContent, tokenizeInline } from "./messageFormat";
+import {
+  parseMessageContent,
+  parseTextBlocks,
+  tokenizeCode,
+  tokenizeInline,
+} from "./messageFormat";
 
 describe("parseMessageContent", () => {
   it("extracts closed <think> blocks and surrounding text", () => {
@@ -95,6 +100,82 @@ describe("tokenizeInline", () => {
       { kind: "text", text: "Literal <script>alert(1)</script> and " },
       { kind: "code", text: "a **b** c" },
       { kind: "text", text: " **open" },
+    ]);
+  });
+
+  it("tokenizes italic spans and safe http(s) links while rejecting unsafe schemes", () => {
+    expect(
+      tokenizeInline(
+        "Read *this note* on [Docs](https://example.com/docs) or [bad](javascript:alert(1)).",
+      ),
+    ).toEqual([
+      { kind: "text", text: "Read " },
+      { kind: "italic", text: "this note" },
+      { kind: "text", text: " on " },
+      { kind: "link", text: "Docs", href: "https://example.com/docs" },
+      { kind: "text", text: " or [bad](javascript:alert(1))." },
+    ]);
+  });
+});
+
+describe("parseTextBlocks", () => {
+  it("parses blockquotes, horizontal rules, and markdown tables", () => {
+    const sample = [
+      "> Note line 1",
+      "> Note line 2",
+      "---",
+      "| File | Status |",
+      "| :--- | :--- |",
+      "| app.ts | updated |",
+    ].join("\n");
+
+    expect(parseTextBlocks(sample)).toEqual([
+      { kind: "blockquote", lines: ["Note line 1", "Note line 2"] },
+      { kind: "hr" },
+      {
+        kind: "table",
+        headers: ["File", "Status"],
+        rows: [["app.ts", "updated"]],
+      },
+    ]);
+  });
+});
+
+describe("tokenizeCode", () => {
+  it("highlights keywords, types, functions, strings, numbers, and comments", () => {
+    expect(tokenizeCode('const x: MyType = sum(42); // hi\nreturn "ok";', "ts")).toEqual([
+      { kind: "keyword", text: "const" },
+      { kind: "plain", text: " x: " },
+      { kind: "type", text: "MyType" },
+      { kind: "plain", text: " = " },
+      { kind: "function", text: "sum" },
+      { kind: "plain", text: "(" },
+      { kind: "number", text: "42" },
+      { kind: "plain", text: "); " },
+      { kind: "comment", text: "// hi" },
+      { kind: "plain", text: "\n" },
+      { kind: "keyword", text: "return" },
+      { kind: "plain", text: " " },
+      { kind: "string", text: '"ok"' },
+      { kind: "plain", text: ";" },
+    ]);
+  });
+
+  it("highlights JSON property keys and HTML tags", () => {
+    expect(tokenizeCode('{"name": "ShareAGent"}', "json")).toEqual([
+      { kind: "plain", text: "{" },
+      { kind: "property", text: '"name"' },
+      { kind: "plain", text: ": " },
+      { kind: "string", text: '"ShareAGent"' },
+      { kind: "plain", text: "}" },
+    ]);
+    expect(tokenizeCode("<div class=\"box\">", "html")).toEqual([
+      { kind: "tag", text: "<div" },
+      { kind: "plain", text: " " },
+      { kind: "property", text: "class" },
+      { kind: "plain", text: "=" },
+      { kind: "string", text: '"box"' },
+      { kind: "plain", text: ">" },
     ]);
   });
 });

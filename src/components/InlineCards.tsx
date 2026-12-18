@@ -22,25 +22,26 @@ import type {
   TerminalCard,
   ToolCallCard,
 } from "../types";
+import { t } from "../i18n";
 
 export function ChangeSourceBadge(props: { source: ChangeSource }) {
   const meta = () => {
     switch (props.source) {
       case "agent_prompt":
         return {
-          label: "Agent Prompt",
+          label: t("cards.sourceAgent"),
           cls: "bg-violet-500/15 text-violet-300 border-violet-500/30",
           icon: "agent" as const,
         };
       case "auto_verify_fix":
         return {
-          label: "Auto-Verify Fix",
+          label: t("cards.sourceVerify"),
           cls: "bg-amber-500/15 text-amber-300 border-amber-500/30",
           icon: "verify" as const,
         };
       case "external_manual_edit":
         return {
-          label: "External Manual Edit",
+          label: t("cards.sourceManual"),
           cls: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
           icon: "manual" as const,
         };
@@ -105,7 +106,7 @@ export function ToolCallInlineCard(props: { card: ToolCallCard }) {
     <details class="group rounded-md border border-zinc-800 bg-zinc-900/70 text-xs overflow-hidden">
       <summary class="flex cursor-pointer list-none items-center gap-2 px-3 py-2 select-none hover:bg-zinc-800/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400">
         <ChevronRight
-          class="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform group-open:rotate-90"
+          class="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform rtl:rotate-180 group-open:rotate-90 group-open:rtl:rotate-90"
           aria-hidden="true"
         />
         <Wrench class="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
@@ -123,7 +124,7 @@ export function ToolCallInlineCard(props: { card: ToolCallCard }) {
         <Show when={props.card.sensitive_warning}>
           <span class="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">
             <AlertTriangle class="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>Sensitive File</span>
+            <span>{t("cards.sensitiveFile")}</span>
           </span>
         </Show>
         <span
@@ -156,7 +157,7 @@ export function ToolCallInlineCard(props: { card: ToolCallCard }) {
         <Show when={props.card.args_preview}>
           <div>
             <div class="mb-1 text-[11px] font-medium text-zinc-400">
-              Arguments
+              {t("cards.arguments")}
             </div>
             <pre class="max-h-36 overflow-auto rounded border border-zinc-800/80 bg-zinc-900/80 p-2 font-mono text-[11px] text-zinc-300 whitespace-pre-wrap break-all">
               {props.card.args_preview}
@@ -167,11 +168,13 @@ export function ToolCallInlineCard(props: { card: ToolCallCard }) {
         <Show
           when={props.card.result_preview}
           fallback={
-            <div class="text-zinc-500 italic">Waiting for tool output...</div>
+            <div class="text-zinc-500 italic">{t("cards.waitingOutput")}</div>
           }
         >
           <div>
-            <div class="mb-1 text-[11px] font-medium text-zinc-400">Output</div>
+            <div class="mb-1 text-[11px] font-medium text-zinc-400">
+              {t("cards.output")}
+            </div>
             <pre class="max-h-56 overflow-auto rounded border border-zinc-800/80 bg-zinc-900/80 p-2 font-mono text-[11px] text-zinc-200 whitespace-pre-wrap break-words">
               {props.card.result_preview}
             </pre>
@@ -212,7 +215,7 @@ export function UnifiedDiffInlineCard(props: {
     >
       <summary class="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 select-none hover:bg-zinc-800/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400">
         <ChevronRight
-          class="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform group-open:rotate-90"
+          class="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform rtl:rotate-180 group-open:rotate-90 group-open:rtl:rotate-90"
           aria-hidden="true"
         />
         <FileCode2
@@ -239,7 +242,7 @@ export function UnifiedDiffInlineCard(props: {
           when={lines().length > 0}
           fallback={
             <div class="px-3 py-2 text-zinc-500 italic">
-              No unified diff lines recorded.
+              {t("cards.noDiffLines")}
             </div>
           }
         >
@@ -273,7 +276,7 @@ export function TerminalStreamInlineCard(props: {
     >
       <summary class="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 select-none hover:bg-zinc-800/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400">
         <ChevronRight
-          class="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform group-open:rotate-90"
+          class="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform rtl:rotate-180 group-open:rotate-90 group-open:rtl:rotate-90"
           aria-hidden="true"
         />
         <Terminal
@@ -287,7 +290,7 @@ export function TerminalStreamInlineCard(props: {
         <Show when={props.terminal.is_git_destructive}>
           <span class="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-medium text-rose-300">
             <ShieldAlert class="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>Destructive Git</span>
+            <span>{t("cards.destructiveGit")}</span>
           </span>
         </Show>
 
@@ -315,7 +318,9 @@ export function TerminalStreamInlineCard(props: {
             >
               <CheckCircle2 class="h-3 w-3" aria-hidden="true" />
             </Show>
-            <span>exit {props.terminal.exit_code}</span>
+            <span>
+              {t("cards.exitCode", { code: props.terminal.exit_code ?? 0 })}
+            </span>
           </span>
         </Show>
       </summary>
@@ -323,7 +328,7 @@ export function TerminalStreamInlineCard(props: {
       <div class="border-t border-zinc-800 bg-zinc-950 p-3">
         <pre class="max-h-64 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-200 whitespace-pre-wrap break-words m-0">
           {props.terminal.output ||
-            (isRunning() ? "Streaming command output..." : "(no output)")}
+            (isRunning() ? t("cards.streamingOutput") : t("cards.noOutput"))}
         </pre>
       </div>
     </details>
@@ -332,12 +337,12 @@ export function TerminalStreamInlineCard(props: {
 
 function approvalKindLabel(kind: string): string {
   const k = kind.toLowerCase();
-  if (k.includes("git")) return "Destructive Git Guard";
+  if (k.includes("git")) return t("cards.guardGit");
   if (k.includes("sensitive") || k.includes("secret") || k.includes("env")) {
-    return "Sensitive File Guard";
+    return t("cards.guardSensitive");
   }
   if (k.includes("command") || k.includes("terminal") || k.includes("shell")) {
-    return "Terminal Execution Guard";
+    return t("cards.guardTerminal");
   }
   return kind.replace(/_/g, " ");
 }
@@ -393,7 +398,12 @@ export function HostApprovalInlineCard(props: {
               : "border-cyan-500/30 bg-cyan-500/15 text-cyan-300"
           }`}
         >
-          Requested by {props.approval.requested_by === "host" ? "Host" : "Guest"}
+          {t("cards.requestedBy", {
+            role:
+              props.approval.requested_by === "host"
+                ? t("role.host")
+                : t("role.guest"),
+          })}
         </span>
       </div>
 
@@ -424,8 +434,8 @@ export function HostApprovalInlineCard(props: {
               </Show>
               <span>
                 {props.approval.resolved
-                  ? "Approved by Host"
-                  : "Rejected by Host"}
+                  ? t("cards.approvedByHost")
+                  : t("cards.rejectedByHost")}
               </span>
             </span>
           }
@@ -435,12 +445,12 @@ export function HostApprovalInlineCard(props: {
             fallback={
               <div class="inline-flex items-center gap-2 text-amber-300 font-medium">
                 <Clock class="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
-                <span>Waiting for Host approval...</span>
+                <span>{t("cards.waitingApproval")}</span>
               </div>
             }
           >
             <span class="text-zinc-400">
-              Host review required before workspace execution.
+              {t("cards.hostReviewRequired")}
             </span>
             <div class="flex items-center gap-2">
               <button
@@ -449,7 +459,7 @@ export function HostApprovalInlineCard(props: {
                 class="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
               >
                 <X class="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Reject</span>
+                <span>{t("cards.reject")}</span>
               </button>
               <button
                 type="button"
@@ -457,7 +467,7 @@ export function HostApprovalInlineCard(props: {
                 class="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
               >
                 <Check class="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Approve</span>
+                <span>{t("cards.approve")}</span>
               </button>
             </div>
           </Show>

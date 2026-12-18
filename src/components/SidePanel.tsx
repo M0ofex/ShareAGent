@@ -29,6 +29,7 @@ import type {
 } from "../types";
 import { ChangeSourceBadge, UnifiedDiffInlineCard } from "./InlineCards";
 import type { SideTab } from "./TopBar";
+import { t } from "../i18n";
 
 export interface SelectedReadOnlyFile {
   path: string;
@@ -38,6 +39,7 @@ export interface SelectedReadOnlyFile {
 
 export interface SidePanelProps {
   activeTab: Exclude<SideTab, "none">;
+  widthPx?: number;
   role: PeerRole;
   fileTree: FileNode[];
   selectedFile: SelectedReadOnlyFile | null;
@@ -97,8 +99,8 @@ function FileTreeItem(props: {
             props.onPickFile(props.node);
           }
         }}
-        style={{ "padding-left": `${props.depth * 12 + 8}px` }}
-        class={`flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400 ${
+        style={{ "padding-inline-start": `${props.depth * 12 + 8}px` }}
+        class={`flex w-full items-center gap-1.5 rounded px-2 py-1 text-start text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400 ${
           props.selectedPath === props.node.path
             ? "bg-zinc-800 text-zinc-100"
             : "text-zinc-300 hover:bg-zinc-800/60"
@@ -130,7 +132,7 @@ function FileTreeItem(props: {
             when={expanded()}
             fallback={
               <ChevronRight
-                class="h-3.5 w-3.5 shrink-0 text-zinc-500"
+                class="h-3.5 w-3.5 shrink-0 text-zinc-500 rtl:rotate-180"
                 aria-hidden="true"
               />
             }
@@ -322,14 +324,17 @@ export function SidePanel(props: SidePanelProps) {
 
   return (
     <aside
-      aria-label="Workspace inspection and shared preview"
-      class="flex min-h-0 w-full shrink-0 flex-col border-l border-zinc-800 bg-zinc-900/75 sm:w-96 lg:w-[28rem] xl:w-[32rem]"
+      aria-label={t("side.asideLabel")}
+      style={props.widthPx ? { width: `${props.widthPx}px` } : undefined}
+      class={`flex min-h-0 max-w-full shrink-0 flex-col border-s border-zinc-800 bg-zinc-900/75 ${
+        props.widthPx ? "w-full sm:w-auto" : "w-full sm:w-96 lg:w-[28rem] xl:w-[32rem]"
+      }`}
     >
       {/* SidePanel Header Tabs */}
       <div class="flex items-center justify-between border-b border-zinc-800 bg-zinc-950 px-3 py-2">
         <div
           role="tablist"
-          aria-label="Inspection views"
+          aria-label={t("side.tabsLabel")}
           class="flex items-center gap-1"
         >
           <button
@@ -344,7 +349,7 @@ export function SidePanel(props: SidePanelProps) {
             }`}
           >
             <Eye class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Explorer</span>
+            <span>{t("topbar.explorer")}</span>
           </button>
 
           <button
@@ -359,7 +364,7 @@ export function SidePanel(props: SidePanelProps) {
             }`}
           >
             <FileDiff class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Diffs</span>
+            <span>{t("topbar.diffs")}</span>
           </button>
 
           <button
@@ -374,13 +379,13 @@ export function SidePanel(props: SidePanelProps) {
             }`}
           >
             <Globe class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Preview</span>
+            <span>{t("topbar.preview")}</span>
           </button>
         </div>
 
         <button
           type="button"
-          aria-label="Close side panel"
+          aria-label={t("side.close")}
           onClick={props.onClose}
           class="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
         >
@@ -393,7 +398,7 @@ export function SidePanel(props: SidePanelProps) {
         <div class="flex min-h-0 flex-1 flex-col">
           <div class="flex items-center justify-between border-b border-zinc-800 px-3 py-2 text-xs">
             <span class="font-medium text-zinc-300">
-              Read-Only Workspace Files
+              {t("side.readOnlyFiles")}
             </span>
             <button
               type="button"
@@ -401,17 +406,17 @@ export function SidePanel(props: SidePanelProps) {
               class="inline-flex min-h-6 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
             >
               <RefreshCw class="h-3 w-3" aria-hidden="true" />
-              <span>Refresh</span>
+              <span>{t("common.refresh")}</span>
             </button>
           </div>
 
           <search class="border-b border-zinc-800 bg-zinc-950/60 px-3 py-2">
             <label for="explorer-file-search" class="sr-only">
-              Filter files
+              {t("side.filterFiles")}
             </label>
             <div class="relative flex items-center">
               <Search
-                class="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500"
+                class="pointer-events-none absolute start-2.5 h-3.5 w-3.5 text-zinc-500"
                 aria-hidden="true"
               />
               <input
@@ -432,11 +437,11 @@ export function SidePanel(props: SidePanelProps) {
                     }
                   }
                 }}
-                placeholder="Filter files... (Ctrl+P)"
+                placeholder={t("side.filterPlaceholder")}
                 autocorrect="off"
                 autocapitalize="none"
                 spellcheck={false}
-                class="h-8 w-full rounded-md border border-zinc-700/80 bg-zinc-900 pl-8 pr-2.5 font-mono text-xs text-zinc-100 placeholder:font-sans placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
+                class="h-8 w-full rounded-md border border-zinc-700/80 bg-zinc-900 ps-8 pe-2.5 font-mono text-xs text-zinc-100 placeholder:font-sans placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
               />
             </div>
           </search>
@@ -454,10 +459,12 @@ export function SidePanel(props: SidePanelProps) {
                     aria-hidden="true"
                   />
                   <div>
-                    <div class="font-semibold">Sensitive file warning</div>
+                    <div class="font-semibold">
+                      {t("side.sensitiveWarningTitle")}
+                    </div>
                     <p class="mt-0.5 text-amber-100/90 leading-relaxed m-0">
-                      <code class="font-mono">{path()}</code> may contain API
-                      secrets or environment credentials. Open read-only view?
+                      <code class="font-mono">{path()}</code>{" "}
+                      {t("side.sensitiveWarningBody")}
                     </p>
                   </div>
                 </div>
@@ -467,14 +474,14 @@ export function SidePanel(props: SidePanelProps) {
                     onClick={dismissSensitivePrompt}
                     class="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                   >
-                    Cancel
+                    {t("common.cancel")}
                   </button>
                   <button
                     type="button"
                     onClick={confirmSensitiveRead}
                     class="rounded bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
                   >
-                    Confirm Read-Only
+                    {t("side.confirmReadOnly")}
                   </button>
                 </div>
               </div>
@@ -493,8 +500,7 @@ export function SidePanel(props: SidePanelProps) {
               when={props.fileTree.length > 0}
               fallback={
                 <div class="px-3 py-6 text-center text-xs text-zinc-500">
-                  No workspace files loaded yet. Set a workspace path or click
-                  Refresh.
+                  {t("side.noFilesLoaded")}
                 </div>
               }
             >
@@ -505,12 +511,14 @@ export function SidePanel(props: SidePanelProps) {
                     when={flatMatchedFiles().length > 0}
                     fallback={
                       <div class="px-3 py-5 text-center text-xs text-zinc-500">
-                        No files matching "{fileFilter().trim()}".
+                        {t("side.noFilesMatching", {
+                          query: fileFilter().trim(),
+                        })}
                       </div>
                     }
                   >
                     <ul
-                      aria-label="Filtered workspace files"
+                      aria-label={t("side.filteredFilesLabel")}
                       class="m-0 list-none p-0 space-y-0.5"
                     >
                       <For each={flatMatchedFiles()}>
@@ -521,7 +529,7 @@ export function SidePanel(props: SidePanelProps) {
                               <button
                                 type="button"
                                 onClick={() => handlePickFile(node)}
-                                class={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400 ${
+                                class={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-start text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400 ${
                                   props.selectedFile?.path === node.path
                                     ? "bg-zinc-800 text-zinc-100"
                                     : "text-zinc-300 hover:bg-zinc-800/60"
@@ -551,7 +559,7 @@ export function SidePanel(props: SidePanelProps) {
                                 </div>
                                 <Show when={sensitive()}>
                                   <span class="rounded border border-amber-500/40 bg-amber-500/15 px-1 py-0.2 text-[9px] font-medium text-amber-300">
-                                    sensitive
+                                    {t("side.sensitiveBadge")}
                                   </span>
                                 </Show>
                               </button>
@@ -565,7 +573,7 @@ export function SidePanel(props: SidePanelProps) {
               >
                 <ul
                   role="tree"
-                  aria-label="Workspace files"
+                  aria-label={t("side.workspaceFilesLabel")}
                   class="m-0 list-none p-0 space-y-0.5"
                 >
                   <For each={props.fileTree}>
@@ -592,13 +600,13 @@ export function SidePanel(props: SidePanelProps) {
                     {file().path}
                   </code>
                   <span class="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.2 text-[10px] font-medium text-zinc-300">
-                    Read-Only
+                    {t("side.readOnlyBadge")}
                   </span>
                   <Show when={props.onCloseSelectedFile}>
                     {(closeFn) => (
                       <button
                         type="button"
-                        aria-label="Close file viewer"
+                        aria-label={t("side.closeFileViewer")}
                         onClick={() => closeFn()()}
                         class="rounded p-0.5 text-zinc-400 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
                       >
@@ -655,7 +663,9 @@ export function SidePanel(props: SidePanelProps) {
                   id="checkpoints-section-title"
                   class="text-xs font-semibold text-zinc-100 m-0"
                 >
-                  Checkpoints ({props.checkpoints.length})
+                  {t("side.checkpointsTitle", {
+                    count: props.checkpoints.length,
+                  })}
                 </h2>
               </div>
 
@@ -663,7 +673,7 @@ export function SidePanel(props: SidePanelProps) {
                 when={props.role === "host"}
                 fallback={
                   <span class="text-[11px] text-zinc-500">
-                    Host can roll back checkpoints
+                    {t("side.hostCanRollback")}
                   </span>
                 }
               >
@@ -674,7 +684,7 @@ export function SidePanel(props: SidePanelProps) {
                   class="inline-flex min-h-7 items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-semibold text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                 >
                   <RotateCcw class="h-3 w-3" aria-hidden="true" />
-                  <span>Rollback / Undo Latest</span>
+                  <span>{t("side.rollbackLatest")}</span>
                 </button>
               </Show>
             </div>
@@ -683,8 +693,7 @@ export function SidePanel(props: SidePanelProps) {
               when={props.checkpoints.length > 0}
               fallback={
                 <p class="text-xs text-zinc-500 m-0">
-                  Checkpoints are created automatically before agent file
-                  modifications.
+                  {t("side.checkpointsEmpty")}
                 </p>
               }
             >
@@ -715,21 +724,21 @@ export function SidePanel(props: SidePanelProps) {
                 id="live-diffs-title"
                 class="text-xs font-semibold text-zinc-100 m-0"
               >
-                Live Diff Feed ({filteredDiffs().length})
+                {t("side.liveDiffFeed", { count: filteredDiffs().length })}
               </h2>
             </div>
 
             <div
               role="group"
-              aria-label="Filter diffs by attribution"
+              aria-label={t("side.filterDiffsLabel")}
               class="flex flex-wrap gap-1"
             >
               {(
                 [
-                  { id: "all", label: "All" },
-                  { id: "agent_prompt", label: "Agent Prompt" },
-                  { id: "auto_verify_fix", label: "Auto-Verify" },
-                  { id: "external_manual_edit", label: "Manual Edit" },
+                  { id: "all", label: t("side.filterAll") },
+                  { id: "agent_prompt", label: t("side.filterAgent") },
+                  { id: "auto_verify_fix", label: t("side.filterVerify") },
+                  { id: "external_manual_edit", label: t("side.filterManual") },
                 ] as const
               ).map((item) => (
                 <button
@@ -751,7 +760,7 @@ export function SidePanel(props: SidePanelProps) {
               when={filteredDiffs().length > 0}
               fallback={
                 <div class="rounded-md border border-dashed border-zinc-800 px-3 py-6 text-center text-xs text-zinc-500">
-                  No diffs recorded for this filter yet.
+                  {t("side.noDiffsFilter")}
                 </div>
               }
             >
@@ -776,7 +785,7 @@ export function SidePanel(props: SidePanelProps) {
           {/* Quick Run Scripts Section */}
           <Show when={(props.projectScripts?.length ?? 0) > 0}>
             <section
-              aria-label="Quick Run Scripts"
+              aria-label={t("side.quickRunScripts")}
               class="rounded-lg border border-zinc-800 bg-zinc-950 p-2.5 space-y-2"
             >
               <div class="flex items-center justify-between gap-2">
@@ -785,12 +794,12 @@ export function SidePanel(props: SidePanelProps) {
                     class="h-3.5 w-3.5 text-emerald-400"
                     aria-hidden="true"
                   />
-                  <span>Quick Run Scripts</span>
+                  <span>{t("side.quickRunScripts")}</span>
                 </span>
                 <span class="text-[10px] text-zinc-500">
                   {props.role === "host"
-                    ? "Streams output to shared chat"
-                    : "Host workspace scripts"}
+                    ? t("side.streamsToChat")
+                    : t("side.hostScripts")}
                 </span>
               </div>
               <div class="flex flex-wrap gap-1.5">
@@ -834,7 +843,7 @@ export function SidePanel(props: SidePanelProps) {
               <div class="rounded-lg border border-zinc-800 bg-zinc-950 p-3 space-y-2">
                 <div class="flex items-center justify-between">
                   <span class="font-semibold text-zinc-100">
-                    Forwarded Host Preview
+                    {t("side.forwardedPreview")}
                   </span>
                   <span
                     class={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
@@ -844,13 +853,19 @@ export function SidePanel(props: SidePanelProps) {
                     }`}
                   >
                     {props.preview.running
-                      ? `Host port ${props.preview.local_port ?? "active"}`
-                      : "Host preview idle"}
+                      ? t("side.hostPort", {
+                          port:
+                            props.preview.local_port ??
+                            t("side.hostPortActive"),
+                        })
+                      : t("side.hostPreviewIdle")}
                   </span>
                 </div>
                 <Show when={props.preview.auto_verify_cmd}>
                   <div class="font-mono text-[11px] text-zinc-400">
-                    Auto-Verify: {props.preview.auto_verify_cmd}
+                    {t("side.autoVerifyPrefix", {
+                      cmd: props.preview.auto_verify_cmd ?? "",
+                    })}
                   </div>
                 </Show>
 
@@ -859,12 +874,13 @@ export function SidePanel(props: SidePanelProps) {
                   class="flex items-center gap-1.5 pt-1"
                 >
                   <label for="guest-preview-path" class="sr-only">
-                    Preview route path
+                    {t("side.previewRouteLabel")}
                   </label>
                   <input
                     id="guest-preview-path"
                     name="preview_path"
                     type="text"
+                    dir="ltr"
                     value={guestPathInput()}
                     onInput={(e) => setGuestPathInput(e.currentTarget.value)}
                     autocorrect="off"
@@ -878,7 +894,7 @@ export function SidePanel(props: SidePanelProps) {
                     class="inline-flex h-8 items-center gap-1 rounded-md bg-cyan-600 px-3 text-xs font-semibold text-white hover:bg-cyan-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400"
                   >
                     <RefreshCw class="h-3 w-3" aria-hidden="true" />
-                    <span>Load Preview</span>
+                    <span>{t("side.loadPreview")}</span>
                   </button>
                 </form>
               </div>
@@ -890,7 +906,7 @@ export function SidePanel(props: SidePanelProps) {
             >
               <div class="flex items-center justify-between">
                 <span class="font-semibold text-zinc-100">
-                  Shared Local Preview & Auto-Verify
+                  {t("side.sharedPreviewTitle")}
                 </span>
                 <Show when={props.preview.running}>
                   <button
@@ -899,7 +915,7 @@ export function SidePanel(props: SidePanelProps) {
                     class="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
                   >
                     <RefreshCw class="h-3 w-3" aria-hidden="true" />
-                    <span>Reload</span>
+                    <span>{t("common.reload")}</span>
                   </button>
                 </Show>
               </div>
@@ -910,12 +926,13 @@ export function SidePanel(props: SidePanelProps) {
                     for="preview-port-input"
                     class="block text-[11px] font-medium text-zinc-400"
                   >
-                    Local Port (blank = auto)
+                    {t("side.localPortLabel")}
                   </label>
                   <input
                     id="preview-port-input"
                     name="local_port"
                     type="text"
+                    dir="ltr"
                     inputmode="numeric"
                     value={portInput()}
                     onInput={(e) => setPortInput(e.currentTarget.value)}
@@ -932,12 +949,13 @@ export function SidePanel(props: SidePanelProps) {
                     for="preview-verify-cmd-input"
                     class="block text-[11px] font-medium text-zinc-400"
                   >
-                    Auto-Verify Command (optional)
+                    {t("side.autoVerifyLabel")}
                   </label>
                   <input
                     id="preview-verify-cmd-input"
                     name="auto_verify_cmd"
                     type="text"
+                    dir="ltr"
                     value={verifyCmdInput()}
                     onInput={(e) => setVerifyCmdInput(e.currentTarget.value)}
                     autocorrect="off"
@@ -951,13 +969,13 @@ export function SidePanel(props: SidePanelProps) {
 
               <div class="flex items-center justify-between gap-2 pt-0.5">
                 <span class="truncate font-mono text-[11px] text-zinc-400">
-                  {hostIframeUrl() ?? "Not configured yet"}
+                  {hostIframeUrl() ?? t("side.notConfigured")}
                 </span>
                 <button
                   type="submit"
                   class="inline-flex min-h-7 items-center rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
                 >
-                  Apply Preview
+                  {t("side.applyPreview")}
                 </button>
               </div>
             </form>
@@ -976,15 +994,12 @@ export function SidePanel(props: SidePanelProps) {
                         class="mb-2 h-6 w-6 text-zinc-600"
                         aria-hidden="true"
                       />
-                      <p class="m-0 text-xs">
-                        Click <strong>Load Preview</strong> to tunnel the Host's
-                        running local web server over the room transport.
-                      </p>
+                      <p class="m-0 text-xs">{t("side.guestPreviewEmpty")}</p>
                     </div>
                   }
                 >
                   <iframe
-                    title="Forwarded host application preview"
+                    title={t("side.forwardedIframeTitle")}
                     sandbox="allow-scripts allow-forms"
                     srcdoc={props.guestPreviewHtml ?? ""}
                     class="h-full w-full flex-1 border-0 bg-white"
@@ -1000,17 +1015,13 @@ export function SidePanel(props: SidePanelProps) {
                       class="mb-2 h-6 w-6 text-zinc-600"
                       aria-hidden="true"
                     />
-                    <p class="m-0 text-xs">
-                      Enter a local dev server port (or leave blank to
-                      auto-select) and click <strong>Apply Preview</strong> to
-                      share a live preview with Guests.
-                    </p>
+                    <p class="m-0 text-xs">{t("side.hostPreviewEmpty")}</p>
                   </div>
                 }
               >
                 {(url) => (
                   <iframe
-                    title="Shared live application preview"
+                    title={t("side.sharedIframeTitle")}
                     src={url()}
                     class="h-full w-full flex-1 border-0 bg-white"
                   />

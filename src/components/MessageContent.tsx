@@ -2,90 +2,15 @@ import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { Check, ChevronRight, Copy, Sparkles } from "lucide-solid";
 import {
   parseMessageContent,
+  parseTextBlocks,
+  tokenizeCode,
   tokenizeInline,
   type ParsedSegment,
 } from "../utils/messageFormat";
+import { t } from "../i18n";
 
 export interface MessageContentProps {
   content: string;
-}
-
-type TextBlock =
-  | { kind: "h1" | "h2" | "h3"; text: string }
-  | { kind: "ul"; items: string[] }
-  | { kind: "ol"; items: string[] }
-  | { kind: "p"; lines: string[] };
-
-function parseTextBlocks(raw: string): TextBlock[] {
-  const lines = raw.split("\n");
-  const blocks: TextBlock[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    if (!line.trim()) {
-      i += 1;
-      continue;
-    }
-
-    const hMatch = /^(#{1,3})\s+(.+)$/.exec(line.trim());
-    if (hMatch) {
-      const level = hMatch[1].length;
-      blocks.push({
-        kind: level === 1 ? "h1" : level === 2 ? "h2" : "h3",
-        text: hMatch[2],
-      });
-      i += 1;
-      continue;
-    }
-
-    const ulMatch = /^\s*[-*]\s+(.+)$/.exec(line);
-    if (ulMatch) {
-      const items: string[] = [];
-      while (i < lines.length) {
-        const m = /^\s*[-*]\s+(.+)$/.exec(lines[i]);
-        if (!m) break;
-        items.push(m[1]);
-        i += 1;
-      }
-      blocks.push({ kind: "ul", items });
-      continue;
-    }
-
-    const olMatch = /^\s*\d+\.\s+(.+)$/.exec(line);
-    if (olMatch) {
-      const items: string[] = [];
-      while (i < lines.length) {
-        const m = /^\s*\d+\.\s+(.+)$/.exec(lines[i]);
-        if (!m) break;
-        items.push(m[1]);
-        i += 1;
-      }
-      blocks.push({ kind: "ol", items });
-      continue;
-    }
-
-    const paraLines: string[] = [];
-    while (i < lines.length) {
-      const cur = lines[i];
-      if (
-        !cur.trim() ||
-        /^(#{1,3})\s+.+$/.test(cur.trim()) ||
-        /^\s*[-*]\s+.+$/.test(cur) ||
-        /^\s*\d+\.\s+.+$/.test(cur)
-      ) {
-        break;
-      }
-      paraLines.push(cur);
-      i += 1;
-    }
-    if (paraLines.length > 0) {
-      blocks.push({ kind: "p", lines: paraLines });
-    }
-  }
-
-  return blocks;
 }
 
 function InlineLine(props: { text: string }) {
@@ -93,17 +18,32 @@ function InlineLine(props: { text: string }) {
   return (
     <For each={tokens()}>
       {(tok) => (
-        <Show
-          when={tok.kind !== "text"}
-          fallback={<>{tok.text}</>}
-        >
-          <Show
-            when={tok.kind === "code"}
-            fallback={<strong class="font-semibold text-zinc-50">{tok.text}</strong>}
-          >
+        <Show when={tok.kind !== "text"} fallback={<>{tok.text}</>}>
+          <Show when={tok.kind === "code"}>
             <code class="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[12px] text-emerald-300">
               {tok.text}
             </code>
+          </Show>
+          <Show when={tok.kind === "bold"}>
+            <strong class="font-semibold text-zinc-50">{tok.text}</strong>
+          </Show>
+          <Show when={tok.kind === "italic"}>
+            <em class="italic text-zinc-200">{tok.text}</em>
+          </Show>
+          <Show when={tok.kind === "link" && tok}>
+            {(linkTok) => {
+              const l = () => linkTok() as { kind: "link"; text: string; href: string };
+              return (
+                <a
+                  href={l().href}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  class="text-sky-400 underline decoration-sky-400/40 underline-offset-2 hover:text-sky-300 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
+                >
+                  {l().text}
+                </a>
+              );
+            }}
           </Show>
         </Show>
       )}
@@ -111,9 +51,21 @@ function InlineLine(props: { text: string }) {
   );
 }
 
+function langDotColor(lang: string): string {
+  const l = lang.trim().toLowerCase();
+  if (["ts", "tsx", "typescript"].includes(l)) return "bg-sky-400";
+  if (["js", "jsx", "javascript"].includes(l)) return "bg-amber-400";
+  if (["rs", "rust"].includes(l)) return "bg-orange-400";
+  if (["py", "python"].includes(l)) return "bg-yellow-300";
+  if (["json", "jsonc"].includes(l)) return "bg-emerald-400";
+  if (["css", "scss", "html", "xml"].includes(l)) return "bg-pink-400";
+  return "bg-zinc-500";
+}
+
 function CodeSegmentCard(props: { lang: string; code: string }) {
   const [copied, setCopied] = createSignal(false);
   let timer: number | undefined;
+  const tokens = createMemo(() => tokenizeCode(props.code, props.lang));
 
   onCleanup(() => {
     if (timer !== undefined) window.clearTimeout(timer);
@@ -133,7 +85,13 @@ function CodeSegmentCard(props: { lang: string; code: string }) {
   return (
     <div class="overflow-hidden rounded-md border border-zinc-800 bg-zinc-950">
       <div class="flex items-center justify-between border-b border-zinc-800/90 bg-zinc-900/80 px-3 py-1.5 text-[11px]">
-        <span class="font-mono text-zinc-400">{props.lang || "code"}</span>
+        <span class="inline-flex items-center gap-1.5 font-mono text-zinc-300">
+          <span
+            class={`h-2 w-2 rounded-full ${langDotColor(props.lang)}`}
+            aria-hidden="true"
+          />
+          <span>{props.lang || "code"}</span>
+        </span>
         <button
           type="button"
           onClick={() => void handleCopy()}
@@ -145,11 +103,39 @@ function CodeSegmentCard(props: { lang: string; code: string }) {
           >
             <Check class="h-3 w-3 text-emerald-400" aria-hidden="true" />
           </Show>
-          <span>{copied() ? "Copied" : "Copy"}</span>
+          <span>{copied() ? t("common.copied") : t("common.copy")}</span>
         </button>
       </div>
       <pre class="m-0 overflow-x-auto p-3 font-mono text-xs leading-relaxed text-zinc-100">
-        <code>{props.code}</code>
+        <code>
+          <For each={tokens()}>
+            {(tok) => (
+              <Show when={tok.kind !== "plain"} fallback={<>{tok.text}</>}>
+                <span
+                  class={
+                    tok.kind === "comment"
+                      ? "text-zinc-500 italic"
+                      : tok.kind === "string"
+                        ? "text-emerald-300"
+                        : tok.kind === "keyword"
+                          ? "text-violet-400 font-medium"
+                          : tok.kind === "type"
+                            ? "text-cyan-300"
+                            : tok.kind === "function"
+                              ? "text-sky-300"
+                              : tok.kind === "tag"
+                                ? "text-rose-400"
+                                : tok.kind === "property"
+                                  ? "text-sky-200"
+                                  : "text-amber-300"
+                  }
+                >
+                  {tok.text}
+                </span>
+              </Show>
+            )}
+          </For>
+        </code>
       </pre>
     </div>
   );
@@ -159,13 +145,16 @@ function TextSegmentView(props: { text: string }) {
   const blocks = createMemo(() => parseTextBlocks(props.text));
 
   return (
-    <div class="space-y-2 text-sm leading-relaxed text-zinc-100 break-words">
+    <div class="prose-text space-y-2 text-sm leading-relaxed text-zinc-100 break-words">
       <For each={blocks()}>
         {(block) => (
           <>
             <Show when={block.kind === "h1" && block}>
               {(b) => (
-                <h3 class="mt-2 mb-0.5 text-base font-semibold text-zinc-50">
+                <h3
+                  dir="auto"
+                  class="mt-2.5 mb-1 border-b border-zinc-800/70 pb-1 text-base font-semibold text-zinc-50"
+                >
                   <InlineLine text={(b() as { text: string }).text} />
                 </h3>
               )}
@@ -173,7 +162,10 @@ function TextSegmentView(props: { text: string }) {
 
             <Show when={block.kind === "h2" && block}>
               {(b) => (
-                <h4 class="mt-2 mb-0.5 text-sm font-semibold text-zinc-50">
+                <h4
+                  dir="auto"
+                  class="mt-2 mb-0.5 text-sm font-semibold text-zinc-50"
+                >
                   <InlineLine text={(b() as { text: string }).text} />
                 </h4>
               )}
@@ -181,15 +173,79 @@ function TextSegmentView(props: { text: string }) {
 
             <Show when={block.kind === "h3" && block}>
               {(b) => (
-                <h5 class="mt-1.5 mb-0.5 text-xs font-semibold tracking-wide text-zinc-200">
+                <h5
+                  dir="auto"
+                  class="mt-1.5 mb-0.5 text-xs font-semibold tracking-wide text-zinc-200"
+                >
                   <InlineLine text={(b() as { text: string }).text} />
                 </h5>
               )}
             </Show>
 
+            <Show when={block.kind === "hr"}>
+              <hr class="my-2 border-zinc-800/80" />
+            </Show>
+
+            <Show when={block.kind === "blockquote" && block}>
+              {(b) => (
+                <blockquote
+                  dir="auto"
+                  class="my-1.5 rounded-e-md border-s-2 border-violet-500/50 bg-zinc-950/55 px-3 py-1.5 text-xs leading-relaxed text-zinc-300"
+                >
+                  <For each={(b() as { lines: string[] }).lines}>
+                    {(ln, idx) => (
+                      <>
+                        <Show when={idx() > 0}>{"\n"}</Show>
+                        <InlineLine text={ln} />
+                      </>
+                    )}
+                  </For>
+                </blockquote>
+              )}
+            </Show>
+
+            <Show when={block.kind === "table" && block}>
+              {(b) => {
+                const tbl = () =>
+                  b() as { kind: "table"; headers: string[]; rows: string[][] };
+                return (
+                  <div class="my-1.5 overflow-x-auto rounded-md border border-zinc-800 bg-zinc-950/70">
+                    <table dir="auto" class="w-full border-collapse text-xs">
+                      <thead>
+                        <tr class="border-b border-zinc-800 bg-zinc-900/80 text-zinc-200">
+                          <For each={tbl().headers}>
+                            {(h) => (
+                              <th class="px-3 py-1.5 text-start font-semibold">
+                                <InlineLine text={h} />
+                              </th>
+                            )}
+                          </For>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-zinc-800/70 text-zinc-300">
+                        <For each={tbl().rows}>
+                          {(row) => (
+                            <tr class="hover:bg-zinc-900/40">
+                              <For each={tbl().headers}>
+                                {(_, colIdx) => (
+                                  <td class="px-3 py-1.5 align-top">
+                                    <InlineLine text={row[colIdx()] ?? ""} />
+                                  </td>
+                                )}
+                              </For>
+                            </tr>
+                          )}
+                        </For>
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              }}
+            </Show>
+
             <Show when={block.kind === "ul" && block}>
               {(b) => (
-                <ul class="my-1 list-disc space-y-1 pl-5">
+                <ul dir="auto" class="my-1 list-disc space-y-1 ps-5">
                   <For each={(b() as { items: string[] }).items}>
                     {(item) => (
                       <li>
@@ -203,7 +259,7 @@ function TextSegmentView(props: { text: string }) {
 
             <Show when={block.kind === "ol" && block}>
               {(b) => (
-                <ol class="my-1 list-decimal space-y-1 pl-5">
+                <ol dir="auto" class="my-1 list-decimal space-y-1 ps-5">
                   <For each={(b() as { items: string[] }).items}>
                     {(item) => (
                       <li>
@@ -217,7 +273,7 @@ function TextSegmentView(props: { text: string }) {
 
             <Show when={block.kind === "p" && block}>
               {(b) => (
-                <p class="m-0 whitespace-pre-wrap">
+                <p dir="auto" class="m-0 whitespace-pre-wrap">
                   <For each={(b() as { lines: string[] }).lines}>
                     {(ln, idx) => (
                       <>
@@ -257,7 +313,7 @@ export function MessageContent(props: MessageContentProps) {
                   >
                     <summary class="flex cursor-pointer list-none items-center gap-2 px-3 py-1.5 text-zinc-400 select-none hover:bg-zinc-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400">
                       <ChevronRight
-                        class="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90"
+                        class="h-3.5 w-3.5 shrink-0 transition-transform rtl:rotate-180 group-open:rotate-90 group-open:rtl:rotate-90"
                         aria-hidden="true"
                       />
                       <Sparkles
@@ -275,11 +331,16 @@ export function MessageContent(props: MessageContentProps) {
                             : "font-medium text-zinc-400"
                         }
                       >
-                        {s().streaming ? "Thinking..." : "Reasoning"}
+                        {s().streaming
+                          ? t("message.thinking")
+                          : t("message.reasoning")}
                       </span>
                     </summary>
                     <Show when={s().text}>
-                      <div class="border-t border-zinc-800/80 px-3 py-2 text-xs leading-relaxed text-zinc-400 whitespace-pre-wrap break-words">
+                      <div
+                        dir="auto"
+                        class="border-t border-zinc-800/80 px-3 py-2 text-xs leading-relaxed text-zinc-400 whitespace-pre-wrap break-words"
+                      >
                         {s().text}
                       </div>
                     </Show>

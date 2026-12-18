@@ -13,7 +13,6 @@ import {
   KeyRound,
   Radio,
   RotateCcw,
-  Settings,
   Users,
   X,
 } from "lucide-solid";
@@ -28,6 +27,7 @@ import type {
   ConnectionMode,
   ConnectionStatus,
 } from "../transport/roomTransport";
+import { t } from "../i18n";
 
 export type { SideTab };
 export type UiConnectionMode = ConnectionMode;
@@ -56,7 +56,6 @@ export interface TopBarProps {
   onResyncRoom: () => void | Promise<void>;
   onUndoCheckpoint: () => void | Promise<void>;
   onToggleSideTab: (tab: Exclude<SideTab, "none">) => void;
-  onOpenSettings: () => void;
 }
 
 function formatCompactCount(n: number): string {
@@ -66,7 +65,7 @@ function formatCompactCount(n: number): string {
 }
 
 function workspaceBasename(path: string | null): string {
-  if (!path) return "No workspace selected";
+  if (!path) return t("topbar.noWorkspace");
   const cleaned = path.replace(/[\\/]+$/, "");
   const parts = cleaned.split(/[\\/]/);
   return parts[parts.length - 1] || cleaned;
@@ -97,11 +96,11 @@ export function TopBar(props: TopBarProps) {
       case "p2p_host":
       case "p2p_guest":
         return props.shareEndpoint
-          ? `Room ${props.shareEndpoint}`
-          : "Room Code";
+          ? t("common.roomLabel", { endpoint: props.shareEndpoint })
+          : t("common.roomCode");
       case "local_host":
       default:
-        return "Host Local";
+        return t("common.hostLocal");
     }
   });
 
@@ -158,7 +157,7 @@ export function TopBar(props: TopBarProps) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         {/* Left: Brand, Role, Workspace & Git Pill */}
         <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <div class="flex items-center gap-2 pr-1">
+          <div class="flex items-center gap-2 pe-1">
             <img
               src="/logo.png"
               alt=""
@@ -176,7 +175,7 @@ export function TopBar(props: TopBarProps) {
                   : "border-cyan-500/40 bg-cyan-500/15 text-cyan-300"
               }`}
             >
-              {props.role === "host" ? "Host" : "Guest"}
+              {props.role === "host" ? t("role.host") : t("role.guest")}
             </span>
           </div>
 
@@ -210,7 +209,7 @@ export function TopBar(props: TopBarProps) {
                   <span class="truncate font-mono">
                     {props.workspaceRoot
                       ? workspaceBasename(props.workspaceRoot)
-                      : "Set workspace path..."}
+                      : t("topbar.setWorkspace")}
                   </span>
                 </button>
               </Show>
@@ -221,12 +220,13 @@ export function TopBar(props: TopBarProps) {
               class="flex items-center gap-1.5"
             >
               <label for="topbar-workspace-input" class="sr-only">
-                Host workspace directory path
+                {t("topbar.workspaceInputLabel")}
               </label>
               <input
                 id="topbar-workspace-input"
                 name="workspace_root"
                 type="text"
+                dir="ltr"
                 value={workspaceDraft()}
                 onInput={(e) => setWorkspaceDraft(e.currentTarget.value)}
                 placeholder="D:\path\to\repository"
@@ -238,15 +238,15 @@ export function TopBar(props: TopBarProps) {
               />
               <button
                 type="submit"
-                aria-label="Apply workspace path"
+                aria-label={t("topbar.applyWorkspace")}
                 class="inline-flex h-7 items-center gap-1 rounded-md bg-indigo-600 px-2 text-xs font-medium text-white hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
               >
                 <Check class="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Set</span>
+                <span>{t("topbar.set")}</span>
               </button>
               <button
                 type="button"
-                aria-label="Cancel workspace edit"
+                aria-label={t("topbar.cancelWorkspace")}
                 onClick={() => setEditingWorkspace(false)}
                 class="inline-flex h-7 items-center rounded-md border border-zinc-700 bg-zinc-900 px-1.5 text-zinc-400 hover:text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
               >
@@ -267,16 +267,20 @@ export function TopBar(props: TopBarProps) {
               </span>
               <Show
                 when={props.gitStatus.dirty_files > 0}
-                fallback={<span class="text-[11px] text-emerald-400">clean</span>}
+                fallback={
+                  <span class="text-[11px] text-emerald-400">
+                    {t("topbar.clean")}
+                  </span>
+                }
               >
-                <span class="rounded bg-amber-500/15 px-1 py-0.2 text-[11px] font-mono text-amber-300">
-                  {props.gitStatus.dirty_files} dirty
+                <span class="rounded bg-amber-500/15 px-1 py-0.2 font-mono text-[11px] text-amber-300">
+                  {t("topbar.dirty", { count: props.gitStatus.dirty_files })}
                 </span>
               </Show>
               <Show when={props.gitStatus.has_untracked_secrets}>
                 <span class="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.2 text-[11px] font-medium text-rose-300">
                   <AlertTriangle class="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span>Secret Untracked</span>
+                  <span>{t("topbar.secretUntracked")}</span>
                 </span>
               </Show>
             </div>
@@ -286,7 +290,7 @@ export function TopBar(props: TopBarProps) {
         {/* Center: Plan vs Build Segmented Toggle */}
         <div
           role="group"
-          aria-label="Agent execution mode"
+          aria-label={t("topbar.modeGroup")}
           class="inline-flex items-center rounded-md border border-zinc-800 bg-zinc-900 p-0.5"
         >
           <button
@@ -300,9 +304,9 @@ export function TopBar(props: TopBarProps) {
             }`}
           >
             <Compass class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Plan</span>
+            <span>{t("topbar.plan")}</span>
             <span class="hidden text-[10px] opacity-80 xl:inline">
-              Read-only
+              {t("topbar.planSub")}
             </span>
           </button>
           <button
@@ -316,8 +320,10 @@ export function TopBar(props: TopBarProps) {
             }`}
           >
             <Hammer class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Build</span>
-            <span class="hidden text-[10px] opacity-80 xl:inline">Tools</span>
+            <span>{t("topbar.build")}</span>
+            <span class="hidden text-[10px] opacity-80 xl:inline">
+              {t("topbar.buildSub")}
+            </span>
           </button>
         </div>
 
@@ -340,7 +346,9 @@ export function TopBar(props: TopBarProps) {
             <Show
               when={activeSlot()}
               fallback={
-                <span class="font-medium text-amber-300">Add API Key Slot</span>
+                <span class="font-medium text-amber-300">
+                  {t("topbar.addApiKey")}
+                </span>
               }
             >
               {(slot) => (
@@ -350,8 +358,10 @@ export function TopBar(props: TopBarProps) {
                     <span class="font-mono text-zinc-300">{slot().model}</span>
                   </span>
                   <span class="hidden shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300 md:inline">
-                    {formatCompactCount(slot().tokens_used)} tok ·{" "}
-                    {slot().requests_count} req
+                    {t("topbar.tokReq", {
+                      tokens: formatCompactCount(slot().tokens_used),
+                      requests: slot().requests_count,
+                    })}
                   </span>
                 </>
               )}
@@ -385,10 +395,10 @@ export function TopBar(props: TopBarProps) {
             <button
               type="button"
               onClick={() => void props.onResyncRoom()}
-              title="Resync latest state from Host"
+              title={t("topbar.resyncTitle")}
               class="inline-flex min-h-7 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100"
             >
-              <span>Sync</span>
+              <span>{t("topbar.sync")}</span>
             </button>
           </Show>
 
@@ -401,7 +411,7 @@ export function TopBar(props: TopBarProps) {
               class="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs font-medium text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/80 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
             >
               <RotateCcw class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Undo</span>
+              <span>{t("topbar.undo")}</span>
               <span class="rounded bg-zinc-800 px-1.5 py-0.2 font-mono text-[10px] text-zinc-300">
                 {props.checkpointsCount}
               </span>
@@ -411,7 +421,7 @@ export function TopBar(props: TopBarProps) {
           {/* Right-Panel Toggles */}
           <div
             role="group"
-            aria-label="Workspace side panels"
+            aria-label={t("topbar.sidePanelsGroup")}
             class="inline-flex items-center rounded-md border border-zinc-800 bg-zinc-900 p-0.5"
           >
             <button
@@ -425,7 +435,7 @@ export function TopBar(props: TopBarProps) {
               }`}
             >
               <Eye class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span class="hidden sm:inline">Explorer</span>
+              <span class="hidden sm:inline">{t("topbar.explorer")}</span>
             </button>
 
             <button
@@ -439,7 +449,7 @@ export function TopBar(props: TopBarProps) {
               }`}
             >
               <FileDiff class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span class="hidden sm:inline">Diffs</span>
+              <span class="hidden sm:inline">{t("topbar.diffs")}</span>
               <Show when={props.recentDiffsCount > 0}>
                 <span class="rounded bg-zinc-700/80 px-1 font-mono text-[10px] text-zinc-200">
                   {props.recentDiffsCount}
@@ -458,7 +468,7 @@ export function TopBar(props: TopBarProps) {
               }`}
             >
               <Globe class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span class="hidden sm:inline">Preview</span>
+              <span class="hidden sm:inline">{t("topbar.preview")}</span>
               <Show when={props.previewRunning}>
                 <span
                   class="h-1.5 w-1.5 rounded-full bg-emerald-400"
@@ -467,16 +477,6 @@ export function TopBar(props: TopBarProps) {
               </Show>
             </button>
           </div>
-
-          <button
-            type="button"
-            aria-label="Open settings and diagnostic logs"
-            title="Settings & Logs"
-            onClick={props.onOpenSettings}
-            class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-          >
-            <Settings class="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
         </div>
       </div>
     </header>

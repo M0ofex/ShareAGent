@@ -887,10 +887,13 @@ pub async fn fetch_preview_proxy(
     };
 
     let url = format!("http://127.0.0.1:{port}{clean_path}");
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|e| format!("Failed creating preview HTTP client: {e}"))?;
+    static PREVIEW_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let client = PREVIEW_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
 
     let resp = client
         .get(&url)
@@ -1191,11 +1194,16 @@ pub fn check_tool_approval(
         }
         "write_file" | "patch_file" | "read_file" => {
             let path_str = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            if is_sensitive_path(Path::new(path_str)) && tool_name != "read_file" {
+            if is_sensitive_path(Path::new(path_str)) {
+                let verb = if tool_name == "read_file" { "read" } else { "modify" };
                 Ok(ToolApprovalNeed::Required {
                     kind: "sensitive_file".to_string(),
-                    title: "Sensitive File Modification".to_string(),
-                    detail: format!("Allow agent to modify sensitive file '{path_str}'?"),
+                    title: if tool_name == "read_file" {
+                        "Sensitive File Read".to_string()
+                    } else {
+                        "Sensitive File Modification".to_string()
+                    },
+                    detail: format!("Allow agent to {verb} sensitive file '{path_str}'?"),
                     command_or_path: path_str.to_string(),
                     is_git_destructive: false,
                 })

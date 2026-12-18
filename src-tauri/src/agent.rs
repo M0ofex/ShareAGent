@@ -664,6 +664,9 @@ impl AppState {
         if trimmed.is_empty() && attachments.is_empty() {
             return Err("Prompt cannot be empty".to_string());
         }
+        if attachments.len() > 4 {
+            return Err("Too many attachments (max 4)".to_string());
+        }
 
         // Handle backend slash commands directly
         if attachments.is_empty()
@@ -697,6 +700,9 @@ impl AppState {
         let should_start_now = {
             let mut guard = self.inner.lock().await;
             if guard.turn.busy {
+                if guard.queue.len() >= 16 {
+                    return Err("Turn queue is full (max 16)".to_string());
+                }
                 guard.queue.push(QueuedPrompt {
                     id: format!("q-{}", Uuid::new_v4()),
                     author,

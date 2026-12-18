@@ -5,6 +5,7 @@ import {
   ImagePlus,
   ListPlus,
   SendHorizontal,
+  Settings,
   Slash,
   Square,
   X,
@@ -14,6 +15,8 @@ import {
   filterSlashCommands,
   type SlashCommandSpec,
 } from "../utils/slashCommands";
+import { locale, localizeAuthorLabel, t, type TranslationKey } from "../i18n";
+import { ImageLightbox } from "./ChatTimeline";
 
 export interface ChatComposerProps {
   role: PeerRole;
@@ -25,6 +28,7 @@ export interface ChatComposerProps {
   onConsumeDraftSignal?: () => void;
   onSubmit: (text: string, attachments?: string[]) => void | Promise<void>;
   onEmergencyStop: () => void | Promise<void>;
+  onOpenSettings: () => void;
 }
 
 const MAX_ATTACHMENTS = 2;
@@ -93,6 +97,7 @@ export function ChatComposer(props: ChatComposerProps) {
 
   const isHost = () => props.role === "host";
   const canSend = () => Boolean(text().trim() || attachments().length > 0);
+  const [lightboxSrc, setLightboxSrc] = createSignal<string | null>(null);
 
   // Allow quick-start prompts from empty state to populate or submit cleanly
   createEffect(() => {
@@ -246,15 +251,15 @@ export function ChatComposer(props: ChatComposerProps) {
           <div
             id="slash-command-listbox"
             role="listbox"
-            aria-label="Slash commands"
-            class="absolute right-0 bottom-full left-0 z-20 mb-2 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-xl"
+            aria-label={t("composer.slashLabel")}
+            class="absolute end-0 bottom-full start-0 z-20 mb-2 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-xl"
           >
             <div class="flex items-center justify-between border-b border-zinc-800 px-3 py-1.5 text-[11px] text-zinc-400">
               <span class="inline-flex items-center gap-1 font-medium">
                 <Slash class="h-3 w-3 text-emerald-400" aria-hidden="true" />
-                <span>Slash Commands</span>
+                <span>{t("composer.slashTitle")}</span>
               </span>
-              <span>Up/Down to select · Tab or Enter to complete</span>
+              <span>{t("composer.slashHint")}</span>
             </div>
             <div class="max-h-56 overflow-y-auto p-1">
               <For each={slashSuggestions()}>
@@ -265,24 +270,27 @@ export function ChatComposer(props: ChatComposerProps) {
                     aria-selected={selectedIdx() === idx()}
                     onMouseEnter={() => setSelectedIdx(idx())}
                     onClick={() => applySlashCommand(spec)}
-                    class={`flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-xs transition-colors ${
+                    class={`flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-start text-xs transition-colors ${
                       selectedIdx() === idx()
                         ? "bg-zinc-800 text-zinc-100"
                         : "text-zinc-300 hover:bg-zinc-800/60"
                     }`}
                   >
                     <div class="flex items-center gap-2">
-                      <code class="rounded bg-zinc-950 px-1.5 py-0.5 font-mono text-xs font-semibold text-emerald-300">
+                      <code
+                        dir="ltr"
+                        class="rounded bg-zinc-950 px-1.5 py-0.5 font-mono text-xs font-semibold text-emerald-300"
+                      >
                         {spec.usage}
                       </code>
                       <Show when={spec.hostOnly}>
                         <span class="rounded border border-indigo-500/30 bg-indigo-500/15 px-1 py-0.2 text-[10px] font-medium text-indigo-300">
-                          Host
+                          {t("role.host")}
                         </span>
                       </Show>
                     </div>
                     <span class="truncate text-zinc-400">
-                      {spec.description}
+                      {t(`slash.${spec.name}` as TranslationKey)}
                     </span>
                   </button>
                 )}
@@ -294,7 +302,7 @@ export function ChatComposer(props: ChatComposerProps) {
         <form
           ref={formRef}
           onSubmit={handleSubmit}
-          aria-label="Send prompt or slash command"
+          aria-label={t("composer.formLabel")}
           class="rounded-lg border border-zinc-800 bg-zinc-900/90 p-2 focus-within:border-zinc-600"
         >
           {/* Removable Image Attachment Thumbnail Chips */}
@@ -302,18 +310,26 @@ export function ChatComposer(props: ChatComposerProps) {
             <div class="mb-2 flex flex-wrap items-center gap-2 border-b border-zinc-800/80 px-1 pb-2">
               <For each={attachments()}>
                 {(src, idx) => (
-                  <div class="relative inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950 p-1 pr-2">
-                    <img
-                      src={src}
-                      alt={`Attached image ${idx() + 1}`}
-                      class="h-11 w-11 rounded object-cover"
-                    />
+                  <div class="relative inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950 p-1 pe-2">
+                    <button
+                      type="button"
+                      onClick={() => setLightboxSrc(src)}
+                      class="cursor-zoom-in rounded focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
+                    >
+                      <img
+                        src={src}
+                        alt={t("composer.attachedImage", { index: idx() + 1 })}
+                        class="h-11 w-11 rounded object-cover"
+                      />
+                    </button>
                     <span class="font-mono text-[11px] text-zinc-300">
-                      Image #{idx() + 1}
+                      {t("composer.imageChip", { index: idx() + 1 })}
                     </span>
                     <button
                       type="button"
-                      aria-label={`Remove attached image ${idx() + 1}`}
+                      aria-label={t("composer.removeImage", {
+                        index: idx() + 1,
+                      })}
                       onClick={() => removeAttachment(idx())}
                       class="inline-flex h-5 w-5 items-center justify-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
                     >
@@ -323,7 +339,10 @@ export function ChatComposer(props: ChatComposerProps) {
                 )}
               </For>
               <span class="text-[11px] text-zinc-500">
-                {attachments().length}/{MAX_ATTACHMENTS} images
+                {t("composer.imagesCount", {
+                  count: attachments().length,
+                  max: MAX_ATTACHMENTS,
+                })}
               </span>
             </div>
           </Show>
@@ -344,12 +363,13 @@ export function ChatComposer(props: ChatComposerProps) {
           />
 
           <label for="chat-composer-input" class="sr-only">
-            Message or slash command as {props.authorLabel}
+            {t("composer.inputLabel", { author: props.authorLabel })}
           </label>
           <textarea
             ref={textareaRef}
             id="chat-composer-input"
             name="prompt"
+            dir={text().length > 0 ? "auto" : locale() === "ar" ? "rtl" : "ltr"}
             rows={1}
             value={text()}
             onInput={(e) => {
@@ -370,8 +390,12 @@ export function ChatComposer(props: ChatComposerProps) {
             }
             placeholder={
               props.mode === "plan"
-                ? `Ask in Plan mode as ${props.authorLabel} (paste screenshot or type / for commands)...`
-                : `Prompt in Build mode as ${props.authorLabel} (paste screenshot or type / for commands)...`
+                ? t("composer.placeholderPlan", {
+                    author: localizeAuthorLabel(props.role, props.authorLabel),
+                  })
+                : t("composer.placeholderBuild", {
+                    author: localizeAuthorLabel(props.role, props.authorLabel),
+                  })
             }
             class="block w-full resize-none border-0 bg-transparent px-2 py-1.5 text-sm leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
@@ -391,32 +415,49 @@ export function ChatComposer(props: ChatComposerProps) {
                 >
                   <Compass class="h-3 w-3" aria-hidden="true" />
                 </Show>
-                <span>{props.mode === "plan" ? "Plan" : "Build"}</span>
+                <span>
+                  {props.mode === "plan" ? t("topbar.plan") : t("topbar.build")}
+                </span>
               </span>
 
               <button
                 type="button"
                 disabled={attachments().length >= MAX_ATTACHMENTS}
-                aria-label="Attach screenshot or image"
+                aria-label={t("composer.attachAria")}
                 onClick={() => fileInputRef?.click()}
                 class="inline-flex min-h-6 items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400"
               >
                 <ImagePlus class="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
-                <span>Attach Image</span>
+                <span>{t("composer.attachImage")}</span>
               </button>
 
               <span class="hidden md:inline">
-                Enter to send · Shift+Enter newline · Paste screenshot ·{" "}
-                <code class="font-mono text-zinc-300">/</code> commands
+                {t("composer.hints")}{" "}
+                <code class="font-mono text-zinc-300">/</code>{" "}
+                {t("composer.commandsWord")}
               </span>
 
               <span class="font-mono text-zinc-500">
-                ~{Math.max(1, Math.round(props.contextCharEstimate / 1000))}k
-                chars
+                {t("composer.charsEstimate", {
+                  count: Math.max(
+                    1,
+                    Math.round(props.contextCharEstimate / 1000),
+                  ),
+                })}
               </span>
             </div>
 
             <div class="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label={t("topbar.openSettings")}
+                title={t("topbar.settingsTitle")}
+                onClick={() => props.onOpenSettings()}
+                class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+              >
+                <Settings class="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+
               {/* Prominent Emergency Stop / Abort Button whenever turn.busy is true */}
               <Show when={props.turn.busy}>
                 <button
@@ -425,7 +466,7 @@ export function ChatComposer(props: ChatComposerProps) {
                   class="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
                 >
                   <Square class="h-3 w-3 fill-current" aria-hidden="true" />
-                  <span>Stop / Abort</span>
+                  <span>{t("composer.stopAbort")}</span>
                 </button>
               </Show>
 
@@ -448,19 +489,23 @@ export function ChatComposer(props: ChatComposerProps) {
                   when={props.turn.busy && !isSlashInput()}
                   fallback={
                     <>
-                      <SendHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Send</span>
+                      <SendHorizontal
+                        class="h-3.5 w-3.5 rtl:-scale-x-100"
+                        aria-hidden="true"
+                      />
+                      <span>{t("composer.send")}</span>
                     </>
                   }
                 >
                   <ListPlus class="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Queue Prompt</span>
+                  <span>{t("composer.queuePrompt")}</span>
                 </Show>
               </button>
             </div>
           </div>
         </form>
       </div>
+      <ImageLightbox src={lightboxSrc()} onClose={() => setLightboxSrc(null)} />
     </div>
   );
 }

@@ -7,7 +7,7 @@
 Pair-program with teammates and AI agents inside a shared desktop workspace — complete with pooled API keys, live diffs, approval gates, and checkpoint rollbacks.
 
 <p>
-  <img src="https://img.shields.io/badge/version-0.1.5-2563EB?style=for-the-badge" alt="Version 0.1.5" />
+  <img src="https://img.shields.io/badge/version-0.1.6-2563EB?style=for-the-badge" alt="Version 0.1.6" />
   <img src="https://img.shields.io/badge/Tauri-v2-24C8D8?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/SolidJS-1.9-2C4F7C?style=for-the-badge&logo=solid&logoColor=white" alt="SolidJS" />
   <img src="https://img.shields.io/badge/Rust-2021-EA580C?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" />
