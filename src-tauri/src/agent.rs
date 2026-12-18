@@ -611,12 +611,42 @@ impl AppState {
 
         let snapshot = {
             let mut guard = self.inner.lock().await;
+            let switching_folder = guard
+                .workspace_root
+                .as_ref()
+                .is_some_and(|old| old != &canon);
+            if switching_folder {
+                let old_snap = guard.snapshot();
+                let old_persisted =
+                    crate::persistence::PersistedSession::from_runtime(&old_snap, guard.pool.slots());
+                let _ = crate::persistence::save_default_session(
+                    guard.workspace_root.as_deref(),
+                    &old_persisted,
+                );
+                if let Some(tx) = guard.cancel_tx.take() {
+                    let _ = tx.send(true);
+                }
+                if let Some(handle) = guard.active_abort.take() {
+                    handle.abort();
+                }
+                for (_, tx) in guard.pending_approvals.drain() {
+                    let _ = tx.send(false);
+                }
+            }
             guard.workspace_root = Some(canon.clone());
             guard.title = TabSession::derive_title_from_root(&canon);
             if let Ok(Some(persisted)) = load_default_session(Some(&canon)) {
                 guard.apply_persisted(persisted);
                 guard.workspace_root = Some(canon.clone());
                 guard.title = TabSession::derive_title_from_root(&canon);
+            } else if switching_folder {
+                guard.session_id = format!("sess-{}", Uuid::new_v4());
+                guard.messages.clear();
+                guard.queue.clear();
+                guard.recent_diffs.clear();
+                guard.checkpoints.clear();
+                guard.last_failed_prompt = None;
+                guard.turn = TurnState::default();
             }
             guard.git_status = inspect_git_status(&canon);
             if let Some(rt) = rt_handle.as_ref() {
