@@ -15,6 +15,8 @@ Pair-program with teammates and AI agents inside a shared desktop workspace — 
   <img src="https://img.shields.io/badge/License-Apache_2.0-10B981?style=for-the-badge" alt="License Apache-2.0" />
 </p>
 
+[![Release ShareAGent](https://github.com/M0ofex/ShareAGent/actions/workflows/release.yml/badge.svg)](https://github.com/M0ofex/ShareAGent/actions/workflows/release.yml)
+
 [Features](#features) · [Architecture](#architecture) · [Slash Commands](#slash-commands) · [Getting Started](#getting-started) · [Project Structure](#project-structure) · [License](#license)
 
 </div>
