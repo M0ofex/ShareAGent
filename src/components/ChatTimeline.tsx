@@ -305,6 +305,28 @@ export function ChatTimeline(props: ChatTimelineProps) {
     hintTimer = window.setTimeout(() => setScrollHint(null), 3000);
   };
 
+  const syncActiveTurnFromScroll = () => {
+    if (!scrollRef) return;
+    const turns = userTurns().slice(-24);
+    if (turns.length === 0) return;
+    const maxScroll = scrollRef.scrollHeight - scrollRef.clientHeight;
+    if (maxScroll - scrollRef.scrollTop <= 72) {
+      setActiveTurnId(turns[turns.length - 1].id);
+      return;
+    }
+    const viewProbe = scrollRef.scrollTop + scrollRef.clientHeight * 0.35;
+    let currentId = turns[0].id;
+    for (const turn of turns) {
+      const el = scrollRef.querySelector(
+        `[data-msg-id="${turn.id}"]`,
+      ) as HTMLElement | null;
+      if (el && el.offsetTop <= viewProbe) {
+        currentId = turn.id;
+      }
+    }
+    setActiveTurnId(currentId);
+  };
+
   const handleScroll = () => {
     if (!scrollRef) return;
     const top = scrollRef.scrollTop;
@@ -313,6 +335,7 @@ export function ChatTimeline(props: ChatTimelineProps) {
     const delta = top - lastScrollTop;
     lastScrollTop = top;
     setPinnedToBottom(distance <= 72);
+    syncActiveTurnFromScroll();
 
     if (delta === 0) return;
     accumDelta = (accumDelta > 0 && delta < 0) || (accumDelta < 0 && delta > 0)
@@ -376,6 +399,7 @@ export function ChatTimeline(props: ChatTimelineProps) {
       queueMicrotask(() => {
         if (scrollRef && pinnedToBottom()) {
           scrollRef.scrollTop = scrollRef.scrollHeight;
+          syncActiveTurnFromScroll();
         }
       });
     }

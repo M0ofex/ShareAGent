@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -33,6 +35,23 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Generate changelog
+        id: changelog
+        shell: pwsh
+        run: |
+          $prevTag = git describe --tags --abbrev=0 HEAD^ 2>$null
+          $global:LASTEXITCODE = 0
+          if ($prevTag) {
+            $notes = git log "$prevTag..HEAD" --pretty=format:"- %s"
+          } else {
+            $notes = git log -n 10 --pretty=format:"- %s"
+          }
+          if (-not $notes) { $notes = "- Maintenance and improvements." }
+          $eof = "CHANGELOG_EOF_$([guid]::NewGuid().toString('N'))"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "notes<<$eof"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value ($notes -join "`n")
+          Add-Content -Path $env:GITHUB_OUTPUT -Value $eof
+
       - name: Build and publish Tauri release
         uses: tauri-apps/tauri-action@v0
         env:
@@ -42,6 +61,6 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: ShareAGent v__VERSION__
-          generateReleaseNotes: true
+          releaseBody: ${{ steps.changelog.outputs.notes }}
           releaseDraft: false
           prerelease: false

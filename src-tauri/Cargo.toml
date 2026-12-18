@@ -1,6 +1,6 @@
 [package]
 name = "shareagent"
-version = "0.1.7"
+version = "0.1.8"
 description = "Collaborative AI coding room"
 authors = ["ShareAGent"]
 license = "Apache-2.0"

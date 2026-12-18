@@ -44,6 +44,8 @@ export default function App() {
     window.addEventListener("blur", onUp);
   };
 
+  let dismissedUpdateVersion: string | null = null;
+
   onMount(() => {
     void store.initHostSession();
     const onWinError = (e: ErrorEvent) => {
@@ -80,25 +82,41 @@ export default function App() {
         }
       }
     };
+    let checkingUpdate = false;
+    const runSilentUpdateCheck = async () => {
+      if (!isTauriRuntime() || availableUpdate() || checkingUpdate) return;
+      checkingUpdate = true;
+      try {
+        const update = await check();
+        if (update && update.version !== dismissedUpdateVersion) {
+          setAvailableUpdate(update);
+        }
+      } catch {
+        // Ignore silent update check failures when offline or before first release
+      } finally {
+        checkingUpdate = false;
+      }
+    };
+
+    const onOnline = () => {
+      void runSilentUpdateCheck();
+    };
+    const updateTimer = isTauriRuntime()
+      ? window.setInterval(() => void runSilentUpdateCheck(), 30 * 60 * 1000)
+      : undefined;
+
     window.addEventListener("error", onWinError);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("online", onOnline);
     onCleanup(() => {
       window.removeEventListener("error", onWinError);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("online", onOnline);
+      if (updateTimer !== undefined) window.clearInterval(updateTimer);
     });
-    if (isTauriRuntime()) {
-      void check()
-        .then((update) => {
-          if (update) {
-            setAvailableUpdate(update);
-          }
-        })
-        .catch(() => {
-          // Ignore silent update check failures when offline or before first release
-        });
-    }
+    void runSilentUpdateCheck();
   });
 
   createEffect(() => {
@@ -218,7 +236,10 @@ export default function App() {
                 <button
                   type="button"
                   aria-label={t("app.dismissUpdateBanner")}
-                  onClick={() => setAvailableUpdate(null)}
+                  onClick={() => {
+                    dismissedUpdateVersion = upd().version;
+                    setAvailableUpdate(null);
+                  }}
                   class="inline-flex h-6 w-6 items-center justify-center rounded text-emerald-300 hover:bg-emerald-900/50"
                 >
                   <X class="h-3.5 w-3.5" aria-hidden="true" />

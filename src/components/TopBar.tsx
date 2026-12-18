@@ -165,8 +165,8 @@ export function TopBar(props: TopBarProps) {
               height="20"
               class="h-5 w-5 rounded"
             />
-            <h1 class="text-sm font-semibold tracking-tight text-zinc-100 m-0">
-              ShareAGent
+            <h1 dir="ltr" class="m-0 text-sm font-bold tracking-tight text-zinc-100">
+              Share<span class="text-cyan-400">AGent</span>
             </h1>
             <span
               class={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
