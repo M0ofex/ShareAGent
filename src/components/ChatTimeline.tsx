@@ -164,6 +164,12 @@ export function ChatTimeline(props: ChatTimelineProps) {
   const [activeTurnId, setActiveTurnId] = createSignal<string | null>(null);
   const [scrollHint, setScrollHint] = createSignal<"up" | "down" | null>(null);
   let lastScrollTop = 0;
+  let accumDelta = 0;
+  let hintTimer: number | undefined;
+
+  onCleanup(() => {
+    if (hintTimer !== undefined) window.clearTimeout(hintTimer);
+  });
 
   const userTurns = createMemo(() =>
     props.messages.filter((m) => m.author === "host" || m.author === "guest"),
@@ -293,37 +299,48 @@ export function ChatTimeline(props: ChatTimelineProps) {
     return null;
   };
 
+  const showHintTemporarily = (dir: "up" | "down") => {
+    setScrollHint(dir);
+    if (hintTimer !== undefined) window.clearTimeout(hintTimer);
+    hintTimer = window.setTimeout(() => setScrollHint(null), 3000);
+  };
+
   const handleScroll = () => {
     if (!scrollRef) return;
     const top = scrollRef.scrollTop;
-    const distance =
-      scrollRef.scrollHeight - top - scrollRef.clientHeight;
+    const maxScroll = scrollRef.scrollHeight - scrollRef.clientHeight;
+    const distance = maxScroll - top;
     const delta = top - lastScrollTop;
     lastScrollTop = top;
     setPinnedToBottom(distance <= 72);
 
-    if (distance <= 72) {
-      if (delta < -4 && top > 40) {
-        setScrollHint("up");
-      } else {
+    if (delta === 0) return;
+    accumDelta = (accumDelta > 0 && delta < 0) || (accumDelta < 0 && delta > 0)
+      ? delta
+      : accumDelta + delta;
+
+    if (top <= 24 || distance <= 72) {
+      if (distance <= 72 && accumDelta <= -48 && top > 240) {
+        accumDelta = 0;
+        showHintTemporarily("up");
+      } else if (top <= 24 && accumDelta >= 48 && distance > 180) {
+        accumDelta = 0;
+        showHintTemporarily("down");
+      } else if (
+        (top <= 24 && scrollHint() === "up") ||
+        (distance <= 72 && scrollHint() === "down")
+      ) {
         setScrollHint(null);
       }
       return;
     }
 
-    if (top <= 16) {
-      if (delta > 4) {
-        setScrollHint("down");
-      } else {
-        setScrollHint(null);
-      }
-      return;
-    }
-
-    if (delta < -4) {
-      setScrollHint("up");
-    } else if (delta > 4) {
-      setScrollHint("down");
+    if (accumDelta <= -48 && top > 240 && top >= maxScroll * 0.5) {
+      accumDelta = 0;
+      showHintTemporarily("up");
+    } else if (accumDelta >= 48 && distance > 180) {
+      accumDelta = 0;
+      showHintTemporarily("down");
     }
   };
 

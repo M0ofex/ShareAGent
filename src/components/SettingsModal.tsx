@@ -33,7 +33,7 @@ export interface SettingsModalProps {
 export function SettingsModal(props: SettingsModalProps) {
   let dialogRef: HTMLDialogElement | undefined;
 
-  const [appVersion, setAppVersion] = createSignal("0.1.6");
+  const [appVersion, setAppVersion] = createSignal("0.1.7");
   const [checking, setChecking] = createSignal(false);
   const [installing, setInstalling] = createSignal(false);
   const [updateMessage, setUpdateMessage] = createSignal<string | null>(null);
